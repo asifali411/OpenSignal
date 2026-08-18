@@ -1,10 +1,11 @@
+import Home from "./site/pages/home/Home";
 import "./styles/index.css";
 
 function App() {
   return (
-    <div>
-      <h1>Test</h1>
-    </div>
+    <>
+      <Home />
+    </>
   );
 }
 
