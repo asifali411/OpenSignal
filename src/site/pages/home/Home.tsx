@@ -2,9 +2,18 @@ import { useState } from "react";
 import styles from "./Home.module.css";
 import { ArrowRight, CircuitBoard, Settings } from "lucide-react";
 import CreateProjectDialog from "../../components/dialog/create-project/CreateProjectDialog";
+import { useToast } from "../../providers/ToastProvider";
 
 const Home = () => {
+  
+  const toast = useToast();
   const [openCreateDialog, setOpenCreateDialog] = useState<boolean>(false);
+
+  const handleCreateProject = (projectName: string) => {
+    toast.addToast(`Created Project ${projectName}`, {
+      duration: 2000,
+    });
+  }
 
   const Actions = [
     {
@@ -64,7 +73,7 @@ const Home = () => {
 
               <CreateProjectDialog
                 isOpen={openCreateDialog}
-                onCreate={() => {}}
+                onCreate={(projectName: string) => handleCreateProject(projectName)}
                 onCancel={() => setOpenCreateDialog(false)}
               />
             </div>
