@@ -1,0 +1,15 @@
+import { Route, Routes } from "react-router-dom";
+import Home from "../pages/home/Home";
+
+const Error404 = () => <div> PAGE NOT FOUND 404 </div>;
+
+const RouteManager = () => {
+  return (
+    <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="*" element={<Error404 />} />
+    </Routes>
+  );
+};
+
+export default RouteManager;
