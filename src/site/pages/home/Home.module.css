@@ -163,20 +163,21 @@
   color: rgba(255, 255, 255, 0.7);
 }
 
-.arrow {
+.icon {
   margin-left: auto;
 
   color: var(--color-text-secondary);
-  font-size: 1.1rem;
+  width: 1.5rem;
+  height: 1.5rem;
 
   transition: transform 160ms ease;
 }
 
-.action:hover .arrow {
+.action:hover .icon {
   transform: translateX(3px);
 }
 
-.primaryAction .arrow {
+.primaryAction .icon {
   color: var(--color-text-primary);
 }
 
@@ -194,7 +195,7 @@
 
   color: var(--color-text-secondary);
   font-size: 0.65rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.08em;
 }
 

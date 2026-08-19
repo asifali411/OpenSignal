@@ -1,19 +1,27 @@
 import styles from "./Home.module.css";
+import {
+  ArrowRight,
+  CircuitBoard,
+  Settings,
+} from "lucide-react";
 
 const Home = () => {
   const Actions = [
     {
       title: "Create Project",
       desc: "Start a new circuit",
+      icon: ArrowRight,
       isPrimary: true,
     },
     {
       title: "Open Project",
       desc: "Continue an existing project",
+      icon: CircuitBoard,
     },
     {
       title: "Settings",
       desc: "Configure Open Signal",
+      icon: Settings,
     }
   ]
 
@@ -40,6 +48,9 @@ const Home = () => {
                     <strong>{a.title}</strong>
                     <small>{a.desc}</small>
                   </span>
+                  <div className={styles.icon}>
+                    <a.icon strokeWidth={2}/>
+                  </div>
                 </button>
               ))}
             </div>
@@ -49,7 +60,7 @@ const Home = () => {
 
       <footer className={styles.footer}>
         <span>OPEN SIGNAL</span>
-        <span>v0.1.0</span>
+        <span>v1.0.0</span>
       </footer>
     </div>
   );
