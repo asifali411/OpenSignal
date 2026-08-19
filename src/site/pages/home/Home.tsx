@@ -1,29 +1,34 @@
+import { useState } from "react";
 import styles from "./Home.module.css";
-import {
-  ArrowRight,
-  CircuitBoard,
-  Settings,
-} from "lucide-react";
+import { ArrowRight, CircuitBoard, Settings } from "lucide-react";
+import CreateProjectDialog from "../../components/dialog/create-project/CreateProjectDialog";
 
 const Home = () => {
+  const [openCreateDialog, setOpenCreateDialog] = useState<boolean>(false);
+
   const Actions = [
     {
       title: "Create Project",
       desc: "Start a new circuit",
       icon: ArrowRight,
       isPrimary: true,
+      onClick: () => {
+        setOpenCreateDialog(true);
+      },
     },
     {
       title: "Open Project",
       desc: "Continue an existing project",
       icon: CircuitBoard,
+      onClick: () => {},
     },
     {
       title: "Settings",
       desc: "Configure Open Signal",
       icon: Settings,
-    }
-  ]
+      onClick: () => {},
+    },
+  ];
 
   return (
     <div className={styles.container}>
@@ -43,16 +48,25 @@ const Home = () => {
           <div className={styles.controls}>
             <div className={styles.actions}>
               {Actions.map((a) => (
-                <button className={`${styles.action} ${a.isPrimary ? styles.primaryAction : ""}`}>
+                <button
+                  className={`${styles.action} ${a.isPrimary ? styles.primaryAction : ""}`}
+                  onClick={a.onClick}
+                >
                   <span className={styles.actionContent}>
                     <strong>{a.title}</strong>
                     <small>{a.desc}</small>
                   </span>
                   <div className={styles.icon}>
-                    <a.icon strokeWidth={2}/>
+                    <a.icon strokeWidth={2} />
                   </div>
                 </button>
               ))}
+
+              <CreateProjectDialog
+                isOpen={openCreateDialog}
+                onCreate={() => {}}
+                onCancel={() => setOpenCreateDialog(false)}
+              />
             </div>
           </div>
         </section>
