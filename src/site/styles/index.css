@@ -1,6 +1,6 @@
 @font-face {
-  font-family: "CascadiaCode";
-  src: url("../../fonts/CascadiaCode-Regular.ttf");
+  font-family: "Lexend";
+  src: url("../../fonts/Lexend.ttf");
 }
 
 body {
@@ -9,7 +9,7 @@ body {
 
 * {
   font-family: 
-    "CascadiaCode", 
+    "Lexend", 
     system-ui, 
     -apple-system, 
     BlinkMacSystemFont, 
