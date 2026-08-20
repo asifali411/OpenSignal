@@ -1,0 +1,151 @@
+.workspace {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  background-color: var(--color-surface);
+  padding: var(--space-3);
+}
+
+.topbar__brand {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.topbar__brand::after {
+  content: "/";
+  font-size: 16px;
+  color: var(--color-primary);
+}
+
+.topbar__brandIcon {
+  stroke: var(--color-primary);
+}
+
+.topbar__brandName {
+  white-space: nowrap;
+}
+
+.topbar__chipNameForm {
+  padding-inline: var(--space-3);
+}
+
+.topbar__chipNameInput {
+  background-color: transparent;
+  border: none;
+  outline: none;
+  padding: calc(var(--space-1) * 1.5);
+  border-radius: var(--radius-small);
+  color: inherit;
+  font: inherit;
+}
+
+.topbar__chipNameInput:focus,
+.topbar__chipNameInput:focus-visible {
+  background-color: var(--color-bg);
+}
+
+.topbar__spacer {
+  flex: 1;
+}
+
+.toolbar {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.toolbar__divider {
+  width: 1px;
+  height: 60%;
+  margin-inline: var(--space-1);
+  background-color: var(--color-border-primary, rgba(255, 255, 255, 0.12));
+}
+
+.toolbar__iconBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-small);
+  background-color: transparent;
+  color: var(--color-text-primary, currentColor);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.toolbar__iconBtn:hover {
+  background-color: var(--color-bg);
+}
+
+.toolbar__iconBtn svg {
+  stroke: currentColor;
+}
+
+.toolbar__btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: calc(var(--space-1) * 1.5) var(--space-3);
+  border-radius: var(--radius-small);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+  color: var(--color-text-primary);
+  background-color: transparent;
+  border: 1px solid var(--color-border-primary);
+}
+
+.toolbar__btn:hover {
+  background-color: var(--color-bg);
+}
+
+.toolbar__primaryBtn {
+  border: none;
+  background-color: var(--color-primary);
+  color: #fff;
+}
+
+.toolbar__primaryBtn:hover {
+  background-color: var(--color-primary);
+  opacity: 0.9;
+}
+
+.toolbar__primaryBtn svg {
+  stroke: currentColor;
+}
+
+.canvasArea {
+  height: 100%;
+  background-color: var(--color-bg);
+}
+
+.canvasArea__canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.chipTray {
+  width: 100%;
+  background-color: var(--color-surface);
+  padding: var(--space-3);
+  display: flex;
+}

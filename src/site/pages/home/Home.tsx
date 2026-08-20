@@ -3,16 +3,19 @@ import styles from "./Home.module.css";
 import { ArrowRight, CircuitBoard, Settings } from "lucide-react";
 import CreateProjectDialog from "../../components/dialog/create-project/CreateProjectDialog";
 import { useToast } from "../../providers/ToastProvider";
+import { useNavigate } from "react-router-dom";
 
 const Home = () => {
   
   const toast = useToast();
   const [openCreateDialog, setOpenCreateDialog] = useState<boolean>(false);
+  const navigate = useNavigate();
 
   const handleCreateProject = (projectName: string) => {
     toast.addToast(`Created Project ${projectName}`, {
       duration: 2000,
     });
+    navigate("/workspace");
   }
 
   const Actions = [
