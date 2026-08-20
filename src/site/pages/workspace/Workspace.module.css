@@ -138,12 +138,12 @@
 }
 
 .canvasArea__canvas {
-  width: 100%;
-  height: 100%;
   display: block;
 }
 
 .chipTray {
+  position: fixed;
+  bottom: 0;
   width: 100%;
   background-color: var(--color-surface);
   padding: var(--space-3);
