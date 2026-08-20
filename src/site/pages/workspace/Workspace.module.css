@@ -146,6 +146,108 @@
   bottom: 0;
   width: 100%;
   background-color: var(--color-surface);
+  border-top: 1px solid var(--color-border-primary);
   padding: var(--space-3);
   display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  z-index: 10;
+}
+
+.chipTray__group {
+  position: relative;
+}
+
+.chipTray__categoryBtn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: calc(var(--space-1) * 1.5) var(--space-3);
+  border-radius: var(--radius-small);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--color-text-primary);
+  background-color: transparent;
+  border: 1px solid var(--color-border-primary);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.chipTray__categoryBtn svg {
+  stroke: currentColor;
+  width: 18px;
+  height: 18px;
+}
+
+.chipTray__categoryBtn:hover {
+  background-color: var(--color-bg);
+}
+
+.chipTray__categoryBtnActive {
+  border-color: var(--color-primary);
+  background-color: var(--color-bg);
+}
+
+.chipTray__chevron {
+  transition: transform 0.15s ease;
+  color: var(--color-text-secondary);
+}
+
+.chipTray__chevronOpen {
+  transform: rotate(180deg);
+  color: var(--color-primary);
+}
+
+.chipTray__dropdown {
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  left: 0;
+  min-width: 200px;
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  background-color: var(--color-card);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-card);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  animation: chipTrayDropdownIn 0.15s ease;
+}
+
+@keyframes chipTrayDropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chipTray__dropdownItem {
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-radius: var(--radius-small);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+
+.chipTray__dropdownItem:hover {
+  background-color: var(--color-bg);
+  color: var(--color-accent);
+}
+
+.chipTray__dropdownEmpty {
+  padding: var(--space-2) var(--space-3);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  font-style: italic;
 }
