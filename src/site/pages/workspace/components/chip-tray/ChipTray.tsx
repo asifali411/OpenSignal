@@ -2,18 +2,16 @@ import { ChevronUp, MoreHorizontal } from "lucide-react";
 import styles from "../../Workspace.module.css";
 import { ChipTrayItem, DEFAULT_TRAY_CATEGORIES } from "../../default";
 import { useToast } from "../../../../providers/ToastProvider";
+import { useEffect, useRef } from "react";
 
 const ChipTray = ({
-  trayRef,
   openCategoryId,
   setOpenCategoryId,
 }: {
-  trayRef?: React.Ref<HTMLElement>;
   openCategoryId: string | null;
-  setOpenCategoryId: (id: string | null) => void,
+  setOpenCategoryId: (id: string | null) => void;
 }) => {
-
-
+  const trayRef = useRef<HTMLDivElement>(null);
   const { addToast } = useToast();
 
   const handleItemSelect = (_categoryLabel: string, item: ChipTrayItem) => {
@@ -23,8 +21,28 @@ const ChipTray = ({
   };
 
   const toggleCategory = (id: string) => {
-    setOpenCategoryId((openCategoryId === id ? null : id));
+    setOpenCategoryId(openCategoryId === id ? null : id);
   };
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (trayRef?.current && !trayRef.current.contains(event.target as Node)) {
+        setOpenCategoryId(null);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenCategoryId(null);
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   return (
     <footer className={styles.chipTray} ref={trayRef}>
