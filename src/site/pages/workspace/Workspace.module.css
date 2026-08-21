@@ -31,10 +31,12 @@
 
 .topbar__brandIcon {
   stroke: var(--color-primary);
+  cursor: pointer;
 }
 
 .topbar__brandName {
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .topbar__chipNameForm {
@@ -203,11 +205,12 @@
   position: absolute;
   bottom: calc(100% + var(--space-2));
   left: 0;
-  min-width: 200px;
+  min-width: 100px;
   max-height: 320px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  text-wrap: nowrap;
   gap: 2px;
   padding: var(--space-2);
   background-color: var(--color-card);

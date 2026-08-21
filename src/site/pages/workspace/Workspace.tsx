@@ -12,13 +12,14 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { useToast } from "../../providers/ToastProvider";
-import { drawBackground } from "../../../sim/render/canvas";
+import { clearCanvas, drawBackground } from "../../../sim/render/canvas";
 import { ChipTrayItem, DEFAULT_TRAY_CATEGORIES } from "./default";
+import { handleMouseMove } from "../../../sim/input/mouse";
 
 const Workspace = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const trayRef = useRef<HTMLDivElement>(null);
-  const toast = useToast();
+  const { addToast } = useToast();
 
   const [chipName, setChipName] = useState("unnamed-chip");
   const [openCategoryId, setOpenCategoryId] = useState<string | null>(null);
@@ -27,7 +28,7 @@ const Workspace = () => {
     const canvas = canvasRef.current;
 
     if (!canvas) {
-      toast.addToast("Error loading workspace", {
+      addToast("Error loading workspace", {
         variant: "error",
       });
       return;
@@ -36,27 +37,38 @@ const Workspace = () => {
     const ctx = canvas.getContext("2d");
 
     if (!ctx) {
-      toast.addToast("Error loading workspace", {
+      addToast("Error loading workspace", {
         variant: "error",
       });
       return;
     }
+    
+    const resetCanvas = () => {
+      clearCanvas(ctx, canvas.width, canvas.height);
+      drawBackground(ctx, canvas.width, canvas.height);
+    };
 
     const resizeCanvas = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
 
-      drawBackground(ctx, canvas.width, canvas.height);
+      resetCanvas();
+    };
+
+    const mouseMove = (e: MouseEvent) => {
+      handleMouseMove(e, canvas);
     };
 
     resizeCanvas();
 
     window.addEventListener("resize", resizeCanvas);
+    window.addEventListener("mousemove", mouseMove);
 
     return () => {
       window.removeEventListener("resize", resizeCanvas);
+      window.removeEventListener("mousemove", mouseMove);
     };
-  }, [toast]);
+  }, [addToast]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -82,9 +94,9 @@ const Workspace = () => {
     setOpenCategoryId((current) => (current === id ? null : id));
   };
 
-  const handleItemSelect = (categoryLabel: string, item: ChipTrayItem) => {
+  const handleItemSelect = (_categoryLabel: string, item: ChipTrayItem) => {
     // TODO: wire this into placement-on-canvas logic
-    toast.addToast(`${item.name} selected`, { variant: "info" });
+    addToast(`${item.name} selected`, { variant: "info" });
     setOpenCategoryId(null);
   };
 
