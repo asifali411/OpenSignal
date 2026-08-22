@@ -1,4 +1,6 @@
 import { keyboard } from "../input/keyboard";
+import { mouse } from "../input/mouse";
+import { World } from "../render/world";
 import { actions } from "./actions";
 
 export function updateMovement() {
@@ -24,5 +26,10 @@ export function updateMovement() {
 
   if (keyboard.isDown("_")) {
     actions.zoomOut();
+  }
+
+  if (mouse.drag.active) {
+    World.camera.x = mouse.drag.startX - mouse.drag.deltaX;
+    World.camera.y = mouse.drag.startY - mouse.drag.deltaY;
   }
 }

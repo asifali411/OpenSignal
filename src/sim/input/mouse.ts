@@ -1,8 +1,6 @@
 type MousePosition = {
   x: number;
   y: number;
-  lastX: number;
-  lastY: number;
 };
 
 type MouseButtons = {
@@ -11,67 +9,113 @@ type MouseButtons = {
   right: boolean;
 };
 
-type MouseState = {
-  position: MousePosition;
-  buttons: MouseButtons;
+type MouseDrag = {
+  active: boolean;
+  button: "left" | "middle" | "right" | null;
+  startX: number;
+  startY: number;
+  deltaX: number;
+  deltaY: number;
 };
 
-let Mouse: MouseState = {
-  position: {
-    x: -100,
-    y: -100,
-    lastX: -100,
-    lastY: -100,
-  },
-  buttons: {
+class Mouse {
+  position: MousePosition = {
+    x: 0,
+    y: 0,
+  };
+
+  buttons: MouseButtons = {
     left: false,
     middle: false,
     right: false,
-  },
-};
-
-const changeMouseProperty = (properties: Partial<MouseState>) => {
-  Mouse = { ...Mouse, ...properties };
-};
-
-const handleMouseMove = (e: MouseEvent, canvas: HTMLCanvasElement) => {
-  const mouseX = e.clientX - canvas.getBoundingClientRect().x;
-  const mouseY = e.clientY - canvas.getBoundingClientRect().y;
-
-  Mouse = {
-    ...Mouse,
-    position: {
-      ...Mouse.position,
-      x: mouseX,
-      y: mouseY,
-    },
   };
-};
 
-const handleMouseDown = (e: MouseEvent) => {
-  switch (e.button) {
-    case 0:
-      Mouse.buttons.left = true;
-      break;
-    case 1:
-      Mouse.buttons.middle = true;
-      break;
-    case 2:
-      Mouse.buttons.right = true;
-      break;
+  drag: MouseDrag = {
+    active: false,
+    button: null,
+    startX: 0,
+    startY: 0,
+    deltaX: 0,
+    deltaY: 0,
+  };
+
+  private canvas: HTMLCanvasElement | null = null;
+
+  private getButton = (button: number): keyof MouseButtons | null => {
+    switch (button) {
+      case 0:
+        return "left";
+      case 1:
+        return "middle";
+      case 2:
+        return "right";
+      default:
+        return null;
+    }
+  };
+
+  private onMouseMove = (e: MouseEvent) => {
+    if (!this.canvas) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+
+    this.position.x = e.clientX - rect.left;
+    this.position.y = e.clientY - rect.top;
+
+    if (this.drag.active) {
+      this.drag.deltaX = this.position.x - this.drag.startX;
+
+      this.drag.deltaY = this.position.y - this.drag.startY;
+    }
+  };
+
+  private onMouseDown = (e: MouseEvent) => {
+    const button = this.getButton(e.button);
+
+    if (!button) return;
+
+    this.buttons[button] = true;
+
+    this.drag = {
+      active: true,
+      button,
+      startX: this.position.x,
+      startY: this.position.y,
+      deltaX: 0,
+      deltaY: 0,
+    };
+  };
+
+  private onMouseUp = (e: MouseEvent) => {
+    const button = this.getButton(e.button);
+
+    if (!button) return;
+
+    this.buttons[button] = false;
+
+    if (this.drag.button === button) {
+      this.drag.active = false;
+      this.drag.button = null;
+    }
+  };
+
+  start(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+
+    canvas.addEventListener("mousemove", this.onMouseMove);
+    canvas.addEventListener("mousedown", this.onMouseDown);
+    canvas.addEventListener("mouseup", this.onMouseUp);
   }
-};
 
-const handleMouseUp = () => {
-  Mouse.buttons.left = false;
-  Mouse.buttons.middle = false;
-  Mouse.buttons.right = false;
-};
+  stop() {
+    if (!this.canvas) return;
 
-export {
-  Mouse,
-  changeMouseProperty,
-  handleMouseMove,
-  handleMouseDown,
-  handleMouseUp,
-};
+    this.canvas.removeEventListener("mousemove", this.onMouseMove);
+    this.canvas.removeEventListener("mousedown", this.onMouseDown);
+    this.canvas.removeEventListener("mouseup", this.onMouseUp);
+
+    this.canvas = null;
+  }
+}
+
+export const mouse = new Mouse();

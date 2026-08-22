@@ -2,12 +2,11 @@ import { useEffect, useRef } from "react";
 import styles from "../../Workspace.module.css";
 import { useToast } from "@/site/providers/ToastProvider";
 import { clearCanvas, drawBackground } from "@/sim/render/canvas";
-import { handleMouseDown, handleMouseMove, handleMouseUp } from "@/sim/input/mouse";
 import { keyboard } from "@/sim/input/keyboard";
 import { updateMovement } from "@/sim/actions/movement";
+import { mouse } from "@/sim/input/mouse";
 
 const CircuitCanvas = () => {
-
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { addToast } = useToast();
 
@@ -30,31 +29,17 @@ const CircuitCanvas = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
       resetCanvas();
-    }
+    };
 
     const resetCanvas = () => {
       clearCanvas(ctx, canvas.width, canvas.height);
       drawBackground(ctx, canvas);
     };
 
-    const mouseMove = (e: MouseEvent) => {
-      handleMouseMove(e, canvas);
-    };
-    
-    const mouseDown = (e: MouseEvent) => {
-      handleMouseDown(e);
-    };
-
-    const mouseUp = (_: MouseEvent) => {
-      handleMouseUp();
-    };
-
     resizeCanvas();
 
     window.addEventListener("resize", resizeCanvas);
-    canvas.addEventListener("mousemove", mouseMove);
-    canvas.addEventListener("mousedown", mouseDown);
-    canvas.addEventListener("mouseup", mouseUp);
+    mouse.start(canvas);
     keyboard.start();
 
     let id: number;
@@ -69,9 +54,7 @@ const CircuitCanvas = () => {
 
     return () => {
       window.removeEventListener("resize", resizeCanvas);
-      canvas.removeEventListener("mousemove", mouseMove);
-      canvas.removeEventListener("mousedown", mouseDown);
-      canvas.removeEventListener("mouseup", mouseUp);
+      mouse.stop();
       keyboard.stop();
       cancelAnimationFrame(id);
     };
