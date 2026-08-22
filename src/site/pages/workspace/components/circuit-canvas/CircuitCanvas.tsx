@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import styles from "../../Workspace.module.css";
-import { useToast } from "../../../../providers/ToastProvider";
-import { clearCanvas, drawBackground } from "../../../../../sim/render/canvas";
+import { useToast } from "@/site/providers/ToastProvider";
+import { clearCanvas, drawBackground } from "@/sim/render/canvas";
+import { handleMouseDown, handleMouseMove, handleMouseUp } from "@/sim/input/mouse";
 
 const CircuitCanvas = () => {
 
@@ -30,11 +31,29 @@ const CircuitCanvas = () => {
       drawBackground(ctx, canvas.width, canvas.height);
     };
 
+    const mouseMove = (e: MouseEvent) => {
+      handleMouseMove(e, canvas);
+    };
+    
+    const mouseDown = (e: MouseEvent) => {
+      handleMouseDown(e);
+    };
+
+    const mouseUp = (_: MouseEvent) => {
+      handleMouseUp();
+    };
+
     resetCanvas();
 
     window.addEventListener("resize", resetCanvas);
+    canvas.addEventListener("mousemove", mouseMove);
+    canvas.addEventListener("mousedown", mouseDown);
+    canvas.addEventListener("mouseup", mouseUp);
     return () => {
       window.removeEventListener("resize", resetCanvas);
+      canvas.removeEventListener("mousemove", mouseMove);
+      canvas.removeEventListener("mousedown", mouseDown);
+      canvas.removeEventListener("mouseup", mouseUp);
     };
   }, [addToast]);
 

@@ -1,7 +1,7 @@
 import { ChevronUp, MoreHorizontal } from "lucide-react";
 import styles from "../../Workspace.module.css";
 import { ChipTrayItem, DEFAULT_TRAY_CATEGORIES } from "../../default";
-import { useToast } from "../../../../providers/ToastProvider";
+import { useToast } from "@/site/providers/ToastProvider";
 import { useEffect, useRef } from "react";
 
 const ChipTray = ({

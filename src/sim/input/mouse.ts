@@ -48,4 +48,30 @@ const handleMouseMove = (e: MouseEvent, canvas: HTMLCanvasElement) => {
   };
 };
 
-export { Mouse, changeMouseProperty, handleMouseMove };
+const handleMouseDown = (e: MouseEvent) => {
+  switch (e.button) {
+    case 0:
+      Mouse.buttons.left = true;
+      break;
+    case 1:
+      Mouse.buttons.middle = true;
+      break;
+    case 2:
+      Mouse.buttons.right = true;
+      break;
+  }
+};
+
+const handleMouseUp = () => {
+  Mouse.buttons.left = false;
+  Mouse.buttons.middle = false;
+  Mouse.buttons.right = false;
+};
+
+export {
+  Mouse,
+  changeMouseProperty,
+  handleMouseMove,
+  handleMouseDown,
+  handleMouseUp,
+};
