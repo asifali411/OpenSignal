@@ -10,7 +10,7 @@ const Home = () => {
   
   const toast = useToast();
   const [openCreateDialog, setOpenCreateDialog] = useState<boolean>(false);
-  const [openOpenDialog, setOpenOpenDialog] = useState<boolean>(true);
+  const [openOpenDialog, setOpenOpenDialog] = useState<boolean>(false);
   const navigate = useNavigate();
 
   const handleCreateProject = (projectName: string) => {
