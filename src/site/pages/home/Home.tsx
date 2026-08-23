@@ -4,11 +4,13 @@ import { ArrowRight, CircuitBoard, Settings } from "lucide-react";
 import CreateProjectDialog from "../../components/dialog/create-project/CreateProjectDialog";
 import { useToast } from "../../providers/ToastProvider";
 import { useNavigate } from "react-router-dom";
+import OpenProjectDialog from "@/site/components/dialog/open-project/OpenProjectDialog";
 
 const Home = () => {
   
   const toast = useToast();
   const [openCreateDialog, setOpenCreateDialog] = useState<boolean>(false);
+  const [openOpenDialog, setOpenOpenDialog] = useState<boolean>(true);
   const navigate = useNavigate();
 
   const handleCreateProject = (projectName: string) => {
@@ -32,7 +34,9 @@ const Home = () => {
       title: "Open Project",
       desc: "Continue an existing project",
       icon: CircuitBoard,
-      onClick: () => {},
+      onClick: () => {
+        setOpenOpenDialog(true);
+      },
     },
     {
       title: "Settings",
@@ -78,6 +82,12 @@ const Home = () => {
                 isOpen={openCreateDialog}
                 onCreate={(projectName: string) => handleCreateProject(projectName)}
                 onCancel={() => setOpenCreateDialog(false)}
+              />
+
+              <OpenProjectDialog 
+                isOpen={openOpenDialog}
+                onOpenProject={() => {}}
+                onClose={() => setOpenOpenDialog(false)}
               />
             </div>
           </div>

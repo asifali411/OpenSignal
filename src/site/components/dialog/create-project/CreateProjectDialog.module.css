@@ -14,7 +14,7 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border-primary);
   border-radius: var(--radius-panel);
-  padding: var(--space-7);
+  padding: var(--space-5);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
@@ -42,7 +42,7 @@
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-button);
   border: 1px solid var(--color-border-light);
-  background: var(--color-card);
+  background: var(--color-bg);
   color: var(--color-text-primary);
   font-size: 14px;
   outline: none;
@@ -55,7 +55,6 @@
 
 .input:focus {
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px rgba(155, 150, 208, 0.25);
 }
 
 .actions {
@@ -86,7 +85,7 @@
 }
 
 .createButton {
-  background: var(--color-primary);
+  background: var(--color-accent);
   color: var(--color-text-primary);
 }
 
