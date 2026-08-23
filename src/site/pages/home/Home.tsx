@@ -67,6 +67,7 @@ const Home = () => {
                 <button
                   className={`${styles.action} ${a.isPrimary ? styles.primaryAction : ""}`}
                   onClick={a.onClick}
+                  key={a.title}
                 >
                   <span className={styles.actionContent}>
                     <strong>{a.title}</strong>
