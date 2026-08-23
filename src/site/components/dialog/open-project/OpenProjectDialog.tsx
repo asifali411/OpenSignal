@@ -153,6 +153,7 @@ export default function OpenProjectDialog({ isOpen, onClose, onOpenProject }: Op
                     id={project.id}
                     key={project.id}
                     role="option"
+                    tabIndex={0}
                     aria-selected={isSelected}
                     className={`${styles.listItem} ${isSelected ? styles.listItemSelected : ''}`}
                     onClick={() => setSelectedId(project.id)}
