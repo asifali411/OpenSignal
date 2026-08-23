@@ -30,8 +30,8 @@ export function updateMovement(canvas: HTMLCanvasElement) {
 
   if (mouse.drag.active && mouse.drag.button === "left") {
     canvas.style.cursor = "move";
-    World.camera.x = mouse.drag.startX - mouse.drag.deltaX;
-    World.camera.y = mouse.drag.startY - mouse.drag.deltaY;
+    World.camera.x = mouse.drag.startX - mouse.drag.deltaX / World.camera.zoom;
+    World.camera.y = mouse.drag.startY - mouse.drag.deltaY / World.camera.zoom;
   } else {
     canvas.style.cursor = "default";
   }

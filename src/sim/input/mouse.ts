@@ -58,26 +58,42 @@ class Mouse {
     if (!this.canvas) return;
 
     const rect = this.canvas.getBoundingClientRect();
+    const DRAG_THRESHOLD = 5;
 
     this.position.x = e.clientX - rect.left;
     this.position.y = e.clientY - rect.top;
 
-    if (this.drag.active) {
-      this.drag.deltaX = this.position.x - this.drag.startX;
+    if (!this.drag.button) return;
 
-      this.drag.deltaY = this.position.y - this.drag.startY;
+    const deltaX = this.position.x - this.drag.startX;
+    const deltaY = this.position.y - this.drag.startY;
+
+    const squaredDistance = deltaX * deltaX + deltaY * deltaY;
+
+    if (!this.drag.active && squaredDistance > DRAG_THRESHOLD * DRAG_THRESHOLD) {
+      this.drag.active = true;
+    }
+
+    if (this.drag.active) {
+      this.drag.deltaX = deltaX;
+      this.drag.deltaY = deltaY;
     }
   };
 
   private onMouseDown = (e: MouseEvent) => {
     const button = this.getButton(e.button);
 
-    if (!button) return;
+    if (!button || !this.canvas) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+
+    this.position.x = e.clientX - rect.left;
+    this.position.y = e.clientY - rect.top;
 
     this.buttons[button] = true;
 
     this.drag = {
-      active: true,
+      active: false,
       button,
       startX: this.position.x,
       startY: this.position.y,
