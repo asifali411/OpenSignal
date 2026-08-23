@@ -9,13 +9,16 @@ import {
 } from "lucide-react";
 import styles from "../../Workspace.module.css";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 const WorkspaceHeader = () => {
+
+  const navigate = useNavigate();
   const [chipName, setChipName] = useState("unnamed-chip");
 
   return (
     <header className={styles.topbar}>
-      <div className={styles.topbar__brand}>
+      <div className={styles.topbar__brand} onClick={() => navigate("/")}>
         <CircuitBoard
           strokeWidth={1.5}
           size={24}

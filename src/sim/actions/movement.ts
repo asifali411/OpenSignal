@@ -3,7 +3,7 @@ import { mouse } from "../input/mouse";
 import { World } from "../render/world";
 import { actions } from "./actions";
 
-export function updateMovement() {
+export function updateMovement(canvas: HTMLCanvasElement) {
   if (keyboard.isDown("a") || keyboard.isDown("ArrowLeft")) {
     actions.moveCameraLeft();
   }
@@ -28,8 +28,11 @@ export function updateMovement() {
     actions.zoomOut();
   }
 
-  if (mouse.drag.active) {
+  if (mouse.drag.active && mouse.drag.button === "left") {
+    canvas.style.cursor = "move";
     World.camera.x = mouse.drag.startX - mouse.drag.deltaX;
     World.camera.y = mouse.drag.startY - mouse.drag.deltaY;
+  } else {
+    canvas.style.cursor = "default";
   }
 }

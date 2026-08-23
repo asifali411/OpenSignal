@@ -33,7 +33,7 @@ const CircuitCanvas = () => {
 
     const resetCanvas = () => {
       clearCanvas(ctx, canvas.width, canvas.height);
-      drawBackground(ctx, canvas);
+      drawBackground(ctx, canvas, "line");
     };
 
     resizeCanvas();
@@ -44,7 +44,7 @@ const CircuitCanvas = () => {
 
     let id: number;
     const update = (_: number) => {
-      updateMovement();
+      updateMovement(canvas);
       resetCanvas();
 
       id = requestAnimationFrame(update);

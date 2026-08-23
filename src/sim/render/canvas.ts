@@ -4,10 +4,20 @@ const clearCanvas = (ctx: CanvasRenderingContext2D, width: number, height: numbe
   ctx.clearRect(0, 0, width, height);
 };
 
-const drawBackground = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => {
+const drawBackground = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, gridType: "dot" | "line" | "none" = "dot") => {
   ctx.fillStyle = "#7c78a8";
+  ctx.strokeStyle = "#7c78a8";
   ctx.globalAlpha = 0.5;
-  drawDotGrid(ctx, canvas);
+  switch(gridType) {
+    case "line":
+      drawLineGrid(ctx, canvas);
+      break;
+    case "dot":
+      drawDotGrid(ctx, canvas);
+      break;
+    case "none":
+      break;
+  }
   ctx.globalAlpha = 1;
 };
 
@@ -43,6 +53,46 @@ const drawDotGrid = (
       ctx.fill();
     }
   }
+};
+
+const drawLineGrid = (
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+) => {
+  const gridSize = 50;
+
+  const topLeft = {
+    x: World.camera.x - canvas.width / (2 * World.camera.zoom),
+    y: World.camera.y - canvas.height / (2 * World.camera.zoom),
+  };
+
+  const bottomRight = {
+    x: World.camera.x + canvas.width / (2 * World.camera.zoom),
+    y: World.camera.y + canvas.height / (2 * World.camera.zoom),
+  };
+
+  const startX = Math.floor(topLeft.x / gridSize) * gridSize;
+  const startY = Math.floor(topLeft.y / gridSize) * gridSize;
+
+  ctx.beginPath();
+
+  for (let worldX = startX; worldX <= bottomRight.x; worldX += gridSize) {
+    const top = toScreen(canvas, worldX, topLeft.y);
+    const bottom = toScreen(canvas, worldX, bottomRight.y);
+
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(bottom.x, bottom.y);
+  }
+
+  for (let worldY = startY; worldY <= bottomRight.y; worldY += gridSize) {
+    const left = toScreen(canvas, topLeft.x, worldY);
+    const right = toScreen(canvas, bottomRight.x, worldY);
+
+    ctx.moveTo(left.x, left.y);
+    ctx.lineTo(right.x, right.y);
+  }
+
+  ctx.stroke();
 };
 
 export {
