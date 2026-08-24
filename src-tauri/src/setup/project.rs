@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::data::storage::read_file;
+use crate::data::storage::{read_file, save_file};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,10 +17,33 @@ pub fn get_all_projects(app: tauri::AppHandle) -> Result<Vec<GlobalProject>, Str
   let contents = read_file(app, "projects.json".to_string())?;
   let contents = String::from_utf8(contents).expect("Invalid characters");
 
-  let projects : Result<Vec<GlobalProject>, serde_json::Error> = serde_json::from_str(&contents);
+  let projects: Result<Vec<GlobalProject>, serde_json::Error> = serde_json::from_str(&contents);
 
   match projects {
     Ok(projects) => Ok(projects),
     Err(e) => Err(format!("{:?}", e)),
   }
+}
+
+#[tauri::command]
+pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<(), String> {
+  let mut projects = get_all_projects(app.clone())?;
+
+  if projects.iter().any(|p| p.name == name) {
+    return Err(format!("Project with the name '{}' already exists", name));
+  }
+
+  projects.push(GlobalProject {
+    name,
+    // TODO: handle version currectly rather than assuming it is `v1.0.0`
+    version: "v1.0.0".to_string(),
+    created_at: "".to_string(),
+    last_saved_at: "".to_string(),
+    no_of_components: 0,
+  });
+
+  let json = serde_json::to_string(&projects)
+    .expect("Failed to Create new Project")
+    .into_bytes();
+  save_file(app, "projects.json".to_string(), json)
 }

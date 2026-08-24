@@ -1,2 +1,2 @@
-pub mod setup;
 pub mod project;
+pub mod setup;

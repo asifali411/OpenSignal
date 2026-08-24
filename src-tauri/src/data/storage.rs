@@ -5,49 +5,33 @@ use tauri::{AppHandle, Manager};
 const APP_FOLDER: &str = "OpenSignal";
 
 pub fn get_storage_dir(app: AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join(APP_FOLDER);
+  let dir = app
+    .path()
+    .app_data_dir()
+    .map_err(|e| e.to_string())?
+    .join(APP_FOLDER);
 
-    fs::create_dir_all(&dir)
-        .map_err(|e| e.to_string())?;
+  fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
-    Ok(dir)
+  Ok(dir)
 }
 
-pub fn save_file(
-    app: AppHandle,
-    file_name: String,
-    contents: Vec<u8>,
-) -> Result<(), String> {
-    let path = get_storage_dir(app)?
-        .join(file_name);
+pub fn save_file(app: AppHandle, file_name: String, contents: Vec<u8>) -> Result<(), String> {
+  let path = get_storage_dir(app)?.join(file_name);
 
-    fs::write(path, contents)
-        .map_err(|e| e.to_string())?;
+  fs::write(path, contents).map_err(|e| e.to_string())?;
 
-    Ok(())
+  Ok(())
 }
 
-pub fn read_file(
-    app: AppHandle,
-    file_name: String,
-) -> Result<Vec<u8>, String> {
-    let path = get_storage_dir(app)?
-        .join(file_name);
+pub fn read_file(app: AppHandle, file_name: String) -> Result<Vec<u8>, String> {
+  let path = get_storage_dir(app)?.join(file_name);
 
-    fs::read(path)
-        .map_err(|e| e.to_string())
+  fs::read(path).map_err(|e| e.to_string())
 }
 
-pub fn file_exists(
-    app: AppHandle,
-    file_name: String,
-) -> Result<bool, String> {
-    let path = get_storage_dir(app)?
-        .join(file_name);
+pub fn file_exists(app: AppHandle, file_name: String) -> Result<bool, String> {
+  let path = get_storage_dir(app)?.join(file_name);
 
-    Ok(path.exists())
+  Ok(path.exists())
 }
