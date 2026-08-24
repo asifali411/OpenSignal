@@ -5,16 +5,19 @@ import CreateProjectDialog from "../../components/dialog/create-project/CreatePr
 import { useToast } from "../../providers/ToastProvider";
 import { useNavigate } from "react-router-dom";
 import OpenProjectDialog from "@/site/components/dialog/open-project/OpenProjectDialog";
+import { useProject } from "@/site/providers/ProjectProvider";
 
 const Home = () => {
   
-  const toast = useToast();
+  const { addToast } = useToast();
   const [openCreateDialog, setOpenCreateDialog] = useState<boolean>(false);
   const [openOpenDialog, setOpenOpenDialog] = useState<boolean>(false);
   const navigate = useNavigate();
+  const { createProject } = useProject();
 
-  const handleCreateProject = (projectName: string) => {
-    toast.addToast(`Created Project ${projectName}`, {
+  const handleCreateProject = async (projectName: string) => {
+    if (!await createProject(projectName)) return;
+    addToast(`Created Project ${projectName}`, {
       duration: 2000,
     });
     navigate("/workspace");

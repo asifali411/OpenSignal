@@ -7,41 +7,67 @@ import {
   useState,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useToast } from "./ToastProvider";
 
 interface ProjectContextValue {
   getAllProjects: () => GlobalProject[];
-  createProject: (projectName: string) => void;
+  createProject: (projectName: string) => Promise<boolean>;
+  hasProject: (projectName: string) => boolean;
 }
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
 
 const ProjectProvider = ({ children }: { children: ReactNode }) => {
   const [projects, setProjects] = useState<GlobalProject[]>([]);
+  const { addToast } = useToast();
+
+  const fetchAllProjects = async () => {
+    try {
+      const allProjects: GlobalProject[] = await invoke("get_all_projects");
+      setProjects(allProjects);
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
   const getAllProjects = () => {
     return projects;
   };
 
-  const createProject = (projectName: string) => {};
+  const createProject = async (projectName: string) => {
+    try {
+      if (hasProject(projectName)) {
+        addToast(`Project with name '${projectName}' already exists`, {
+          variant: "error",
+        });
+        return false;
+      }
+
+      await invoke("create_new_project", {
+        name: projectName,
+      });
+      await fetchAllProjects();
+      return true;
+    } catch (err) {
+      console.error(err);
+      addToast(`Failed to create project '${projectName}'`, {
+        variant: "error",
+      });
+      return false;
+    }
+  };
+
+  const hasProject = (projectName: string) => {
+    return Boolean(projects.find((p) => p.name === projectName));
+  };
 
   useEffect(() => {
-    const fetchAllProjects = async () => {
-      try {
-        const allProjects: GlobalProject[] = await invoke("get_all_projects");
-        setProjects(allProjects);
-
-        console.log(allProjects);
-      } catch (err) {
-        console.error(err);
-      }
-    };
-
     fetchAllProjects();
   }, []);
 
   const value = useMemo(
-    () => ({ getAllProjects, createProject }),
-    [getAllProjects, createProject],
+    () => ({ getAllProjects, createProject, hasProject }),
+    [getAllProjects, createProject, hasProject],
   );
 
   return (

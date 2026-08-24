@@ -1,5 +1,6 @@
-import { useState, SubmitEvent } from "react";
+import { useState, SubmitEvent, ChangeEvent } from "react";
 import styles from "./CreateProjectDialog.module.css";
+import { useProject } from "@/site/providers/ProjectProvider";
 
 interface CreateProjectDialogProps {
   isOpen: boolean;
@@ -13,14 +14,18 @@ const CreateProjectDialog = ({
   onCancel,
 }: CreateProjectDialogProps) => {
   const [projectName, setProjectName] = useState("");
+  const { hasProject } = useProject();
 
   if (!isOpen) return null;
 
   const trimmedName = projectName.trim();
+  const disableCreateButton = !trimmedName || hasProject(trimmedName);
 
-  const handleSubmit = (e: SubmitEvent) => {
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!trimmedName) return;
+
+    if (!trimmedName || hasProject(trimmedName)) return;
+
     onCreate(trimmedName);
     setProjectName("");
   };
@@ -28,6 +33,10 @@ const CreateProjectDialog = ({
   const handleCancel = () => {
     setProjectName("");
     onCancel();
+  };
+
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    setProjectName(e.target.value);
   };
 
   return (
@@ -48,12 +57,13 @@ const CreateProjectDialog = ({
             <label htmlFor="project-name" className={styles.label}>
               Project name
             </label>
+
             <input
               id="project-name"
               type="text"
               className={styles.input}
               value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
+              onChange={handleChange}
               placeholder="e.g. Calculator"
               autoFocus
             />
@@ -67,10 +77,18 @@ const CreateProjectDialog = ({
             >
               Cancel
             </button>
+
             <button
               type="submit"
               className={styles.createButton}
-              disabled={!trimmedName}
+              disabled={disableCreateButton}
+              title={
+                !trimmedName
+                  ? "Enter a project name"
+                  : hasProject(trimmedName)
+                    ? "A project with this name already exists"
+                    : undefined
+              }
             >
               Create
             </button>

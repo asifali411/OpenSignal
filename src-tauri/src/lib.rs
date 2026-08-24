@@ -16,8 +16,7 @@ pub fn run() {
       setup_project(handle.clone())?;
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![create_new_project])
-    .invoke_handler(tauri::generate_handler![get_all_projects])
+    .invoke_handler(tauri::generate_handler![create_new_project, get_all_projects])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
 }
