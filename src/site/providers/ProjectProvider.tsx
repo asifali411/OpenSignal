@@ -1,4 +1,12 @@
-import { createContext, ReactNode, useContext, useMemo, useState } from "react";
+import {
+  createContext,
+  ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 interface ProjectContextValue {
   getAllProjects: () => GlobalProject[];
@@ -15,6 +23,21 @@ const ProjectProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const createProject = (projectName: string) => {};
+
+  useEffect(() => {
+    const fetchAllProjects = async () => {
+      try {
+        const allProjects: GlobalProject[] = await invoke("get_all_projects");
+        setProjects(allProjects);
+
+        console.log(allProjects);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+
+    fetchAllProjects();
+  }, []);
 
   const value = useMemo(
     () => ({ getAllProjects, createProject }),

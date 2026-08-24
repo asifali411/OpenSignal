@@ -1,10 +1,13 @@
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::data::storage::{read_file, save_file};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalProject {
+  id: String,
   name: String,
   version: String,
   created_at: String,
@@ -33,12 +36,15 @@ pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<(), Str
     return Err(format!("Project with the name '{}' already exists", name));
   }
 
+  let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+
   projects.push(GlobalProject {
+    id: Uuid::new_v4().to_string(),
     name,
     // TODO: handle version currectly rather than assuming it is `v1.0.0`
     version: "v1.0.0".to_string(),
-    created_at: "".to_string(),
-    last_saved_at: "".to_string(),
+    created_at: now.clone(),
+    last_saved_at: now.clone(),
     no_of_components: 0,
   });
 

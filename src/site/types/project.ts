@@ -1,4 +1,5 @@
 type GlobalProject = {
+  id: string;
   name: string;
   version: string;
   createdAt: string;
