@@ -1,0 +1,72 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 19, 31, 0.6);
+  z-index: 1000;
+}
+
+.dialog {
+  background: var(--color-card);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-panel);
+  width: 100%;
+  max-width: 420px;
+  padding: var(--space-6);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.title {
+  margin: 0 0 var(--space-3) 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.description {
+  margin: 0 0 var(--space-7) 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.button {
+  border-radius: var(--radius-button);
+  padding: var(--space-2) var(--space-5);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.button:hover {
+  opacity: 0.9;
+}
+
+.button:active {
+  opacity: 0.8;
+}
+
+.cancelButton {
+  background: transparent;
+  border-color: var(--color-border-light);
+  color: var(--color-text-primary);
+}
+
+.cancelButton:hover {
+  background: var(--color-surface);
+}
+
+.confirmButton {
+  background: var(--color-primary);
+  color: var(--color-text-primary);
+}
