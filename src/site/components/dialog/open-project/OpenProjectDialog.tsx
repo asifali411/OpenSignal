@@ -2,36 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import styles from './OpenProjectDialog.module.css';
 import {
   Search,
-  X,
 } from "lucide-react";
-
-export interface CircuitProject {
-  id: string;
-  name: string;
-  lastSavedAt: string;
-  componentCount: number;
-}
+import { useProject } from '@/site/providers/ProjectProvider';
 
 interface OpenProjectDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenProject: (projectId: string) => void;
 }
-
-const MOCK_PROJECTS: CircuitProject[] = [
-  {
-    id: "proj-001",
-    name: "Half Adder",
-    lastSavedAt: "2026-08-20T14:32:00Z",
-    componentCount: 12,
-  },
-  {
-    id: "proj-002",
-    name: "Full Adder",
-    lastSavedAt: "2026-08-20T14:32:00Z",
-    componentCount: 12,
-  },
-];
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -43,11 +21,12 @@ export default function OpenProjectDialog({ isOpen, onClose, onOpenProject }: Op
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const { projects } = useProject();
 
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return MOCK_PROJECTS;
-    return MOCK_PROJECTS.filter((p) => p.name.toLowerCase().includes(q));
+    if (!q) return projects;
+    return projects.filter((p) => p.name.toLowerCase().includes(q));
   }, [query]);
 
   useEffect(() => {
@@ -108,14 +87,6 @@ export default function OpenProjectDialog({ isOpen, onClose, onOpenProject }: Op
           <h2 id="open-project-title" className={styles.title}>
             Open project
           </h2>
-          <button
-            type="button"
-            className={styles.closeButton}
-            onClick={onClose}
-            aria-label="Close dialog"
-          >
-            <X size={14} />
-          </button>
         </header>
 
         <div className={styles.searchRow}>
@@ -163,7 +134,7 @@ export default function OpenProjectDialog({ isOpen, onClose, onOpenProject }: Op
                     <div className={styles.itemContent}>
                       <span className={styles.itemName}>{project.name}</span>
                       <span className={styles.itemMeta}>
-                        {project.componentCount} components · {formatDate(project.lastSavedAt)}
+                        {project.noOfComponents} components · {formatDate(project.lastSavedAt)}
                       </span>
                     </div>
                   </li>

@@ -54,26 +54,6 @@
   color: var(--color-text-primary);
 }
 
-.closeButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-small);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.closeButton:hover {
-  background: var(--color-card);
-  color: var(--color-text-primary);
-}
-
 .searchRow {
   display: flex;
   align-items: center;

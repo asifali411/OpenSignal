@@ -1,6 +1,7 @@
 import {
   createContext,
   ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -10,64 +11,105 @@ import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "./ToastProvider";
 
 interface ProjectContextValue {
-  getAllProjects: () => GlobalProject[];
+  projects: GlobalProject[];
+  isLoading: boolean;
   createProject: (projectName: string) => Promise<boolean>;
   hasProject: (projectName: string) => boolean;
+  refreshProjects: () => Promise<void>;
 }
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
 
-const ProjectProvider = ({ children }: { children: ReactNode }) => {
+interface ProjectProviderProps {
+  children: ReactNode;
+}
+
+const normalizeProjectName = (name: string) => name.trim();
+
+const ProjectProvider = ({ children }: ProjectProviderProps) => {
   const [projects, setProjects] = useState<GlobalProject[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
   const { addToast } = useToast();
 
-  const fetchAllProjects = async () => {
+  const refreshProjects = useCallback(async () => {
     try {
-      const allProjects: GlobalProject[] = await invoke("get_all_projects");
+      const allProjects = await invoke<GlobalProject[]>("get_all_projects");
       setProjects(allProjects);
-    } catch (err) {
-      console.error(err);
+    } catch (error) {
+      console.error("Failed to fetch projects:", error);
+
+      addToast("Failed to load projects", {
+        variant: "error",
+      });
+    } finally {
+      setIsLoading(false);
     }
-  };
+  }, [addToast]);
 
-  const getAllProjects = () => {
-    return projects;
-  };
+  const hasProject = useCallback(
+    (projectName: string) => {
+      const normalizedName = normalizeProjectName(projectName);
 
-  const createProject = async (projectName: string) => {
-    try {
-      if (hasProject(projectName)) {
-        addToast(`Project with name '${projectName}' already exists`, {
+      return projects.some((project) => project.name === normalizedName);
+    },
+    [projects],
+  );
+
+  const createProject = useCallback(
+    async (projectName: string) => {
+      const normalizedName = normalizeProjectName(projectName);
+
+      if (!normalizedName) {
+        addToast("Project name cannot be empty", {
           variant: "error",
         });
+
         return false;
       }
 
-      await invoke("create_new_project", {
-        name: projectName,
-      });
-      await fetchAllProjects();
-      return true;
-    } catch (err) {
-      console.error(err);
-      addToast(`Failed to create project '${projectName}'`, {
-        variant: "error",
-      });
-      return false;
-    }
-  };
+      if (hasProject(normalizedName)) {
+        addToast(`Project with name '${normalizedName}' already exists`, {
+          variant: "error",
+        });
 
-  const hasProject = (projectName: string) => {
-    return Boolean(projects.find((p) => p.name === projectName));
-  };
+        return false;
+      }
+
+      try {
+        await invoke("create_new_project", {
+          name: normalizedName,
+        });
+
+        await refreshProjects();
+
+        return true;
+      } catch (error) {
+        console.error("Failed to create project:", error);
+
+        addToast(`Failed to create project '${normalizedName}'`, {
+          variant: "error",
+        });
+
+        return false;
+      }
+    },
+    [addToast, hasProject, refreshProjects],
+  );
 
   useEffect(() => {
-    fetchAllProjects();
-  }, []);
+    void refreshProjects();
+  }, [refreshProjects]);
 
-  const value = useMemo(
-    () => ({ getAllProjects, createProject, hasProject }),
-    [getAllProjects, createProject, hasProject],
+  const value = useMemo<ProjectContextValue>(
+    () => ({
+      projects,
+      isLoading,
+      createProject,
+      hasProject,
+      refreshProjects,
+    }),
+    [projects, isLoading, createProject, hasProject, refreshProjects],
   );
 
   return (
@@ -76,12 +118,13 @@ const ProjectProvider = ({ children }: { children: ReactNode }) => {
 };
 
 const useProject = () => {
-  const ctx = useContext(ProjectContext);
-  if (!ctx) {
+  const context = useContext(ProjectContext);
+
+  if (!context) {
     throw new Error("useProject must be used within a ProjectProvider");
   }
 
-  return ctx;
+  return context;
 };
 
 export { ProjectProvider, useProject };
