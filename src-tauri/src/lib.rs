@@ -1,6 +1,5 @@
 use crate::setup::{
-  project::{create_new_project, get_all_projects},
-  setup::setup_project,
+  project::{create_new_project, delete_project, get_all_projects}, setup::setup_project,
 };
 
 mod data;
@@ -16,7 +15,11 @@ pub fn run() {
       setup_project(handle.clone())?;
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![create_new_project, get_all_projects])
+    .invoke_handler(tauri::generate_handler![
+      create_new_project,
+      get_all_projects,
+      delete_project
+    ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
 }

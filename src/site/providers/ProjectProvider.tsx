@@ -14,6 +14,7 @@ interface ProjectContextValue {
   projects: GlobalProject[];
   isLoading: boolean;
   createProject: (projectName: string) => Promise<boolean>;
+  deleteProject: (projectId: string) => Promise<boolean>;
   hasProject: (projectName: string) => boolean;
   refreshProjects: () => Promise<void>;
 }
@@ -97,6 +98,29 @@ const ProjectProvider = ({ children }: ProjectProviderProps) => {
     [addToast, hasProject, refreshProjects],
   );
 
+  const deleteProject = useCallback(
+    async (projectId: string) => {
+      try {
+        await invoke("delete_project", {
+          id: projectId,
+        });
+
+        await refreshProjects();
+
+        return true;
+      } catch (error) {
+        console.error("Failed to delete project:", error);
+
+        addToast(`Failed to delete project`, {
+          variant: "error",
+        });
+        
+        return false;
+      }
+    },
+    [addToast, refreshProjects],
+  );
+
   useEffect(() => {
     void refreshProjects();
   }, [refreshProjects]);
@@ -106,10 +130,18 @@ const ProjectProvider = ({ children }: ProjectProviderProps) => {
       projects,
       isLoading,
       createProject,
+      deleteProject,
       hasProject,
       refreshProjects,
     }),
-    [projects, isLoading, createProject, hasProject, refreshProjects],
+    [
+      projects,
+      isLoading,
+      createProject,
+      deleteProject,
+      hasProject,
+      refreshProjects,
+    ],
   );
 
   return (

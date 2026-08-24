@@ -200,7 +200,8 @@
 }
 
 .secondaryButton,
-.primaryButton {
+.primaryButton,
+.deleteButton {
   padding: var(--space-2) var(--space-5);
   font-size: 13px;
   font-weight: 500;
@@ -208,6 +209,22 @@
   border-radius: var(--radius-button);
   cursor: pointer;
   transition: background 120ms ease, opacity 120ms ease, border-color 120ms ease;
+}
+
+.deleteButton {
+  background: var(--color-error);
+  border: none;
+}
+
+.deleteButton:disabled {
+  background: color-mix(in srgb, var(--color-error) 50%, var(--color-border-secondary));
+  border-color: var(--color-border-secondary);
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.deleteButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-error) 85%, white 15%);
 }
 
 .secondaryButton {

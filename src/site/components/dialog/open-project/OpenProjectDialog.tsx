@@ -4,6 +4,8 @@ import {
   Search,
 } from "lucide-react";
 import { useProject } from '@/site/providers/ProjectProvider';
+import ConfirmDialog from '../confirm-dialog/ConfirmDialog';
+import { useToast } from '@/site/providers/ToastProvider';
 
 interface OpenProjectDialogProps {
   isOpen: boolean;
@@ -21,13 +23,15 @@ export default function OpenProjectDialog({ isOpen, onClose, onOpenProject }: Op
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const { projects } = useProject();
+  const { projects, deleteProject } = useProject();
+  const [openDeleteProjectDialog, setOpenDeleteProjectDialog] = useState(false);
+  const { addToast } = useToast();
 
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return projects;
     return projects.filter((p) => p.name.toLowerCase().includes(q));
-  }, [query]);
+  }, [query, projects]);
 
   useEffect(() => {
     if (isOpen) {
@@ -72,6 +76,17 @@ export default function OpenProjectDialog({ isOpen, onClose, onOpenProject }: Op
       e.preventDefault();
       handleOpen(selectedId ?? filteredProjects[0]?.id ?? null);
     }
+  };
+
+  const handleDeleteProject = async () => {
+    if (!selectedId || !await deleteProject(selectedId)) {
+      addToast("Failed to delete project", {
+        variant: "error",
+      });
+      return;
+    }
+    setSelectedId(null);
+    setOpenDeleteProjectDialog(false);
   };
 
   return (
@@ -152,6 +167,14 @@ export default function OpenProjectDialog({ isOpen, onClose, onOpenProject }: Op
             <button type="button" className={styles.secondaryButton} onClick={onClose}>
               Cancel
             </button>
+            <button 
+              type="button" 
+              className={styles.deleteButton}
+              disabled={!selectedId}
+              onClick={() => setOpenDeleteProjectDialog(true)}
+            >
+              Delete
+            </button>
             <button
               type="button"
               className={styles.primaryButton}
@@ -161,6 +184,18 @@ export default function OpenProjectDialog({ isOpen, onClose, onOpenProject }: Op
               Open
             </button>
           </div>
+
+          <ConfirmDialog
+            isOpen={openDeleteProjectDialog}
+            title="This action cannot be reversed"
+            description="Do you really want to delete this project?"
+            confirmText="Delete"
+            cancelText="Cancel"
+            onCancel={() => setOpenDeleteProjectDialog(false)}
+            onConfirm={() => handleDeleteProject()}
+            confirmButtonColor="var(--color-error)"
+            confirmButtonTextColor="#fff"
+          />
         </footer>
       </div>
     </div>

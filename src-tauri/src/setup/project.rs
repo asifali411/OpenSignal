@@ -53,3 +53,22 @@ pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<(), Str
     .into_bytes();
   save_file(app, "projects.json".to_string(), json)
 }
+
+#[tauri::command]
+pub fn delete_project(app: tauri::AppHandle, id: String) -> Result<(), String> {
+  let mut projects = get_all_projects(app.clone())?;
+
+  let original_len = projects.len();
+
+  projects.retain(|project| project.id != id);
+
+  if projects.len() == original_len {
+    return Err(format!("Project with the id '{}' does not exist", id));
+  }
+
+  let json = serde_json::to_string(&projects)
+    .map_err(|e| format!("Failed to serialize projects: {}", e))?
+    .into_bytes();
+
+  save_file(app, "projects.json".to_string(), json)
+}
