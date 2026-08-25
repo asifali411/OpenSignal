@@ -2,7 +2,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::data::storage::{read_file, save_file};
+use crate::data::storage::{delete_dir, make_dir, read_file, save_file};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,9 +37,13 @@ pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<(), Str
   }
 
   let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+  let id = Uuid::new_v4().to_string();
+
+  make_dir(app.clone(), id.clone())?;
+  save_file(app.clone(), format!("{id}/config.json"), b"{}".to_vec())?;
 
   projects.push(GlobalProject {
-    id: Uuid::new_v4().to_string(),
+    id,
     name,
     // TODO: handle version currectly rather than assuming it is `v1.0.0`
     version: "v1.0.0".to_string(),
@@ -65,6 +69,8 @@ pub fn delete_project(app: tauri::AppHandle, id: String) -> Result<(), String> {
   if projects.len() == original_len {
     return Err(format!("Project with the id '{}' does not exist", id));
   }
+
+  delete_dir(app.clone(), id)?;
 
   let json = serde_json::to_string(&projects)
     .map_err(|e| format!("Failed to serialize projects: {}", e))?
