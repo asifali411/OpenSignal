@@ -1,5 +1,6 @@
 use crate::setup::{
-  project::{create_new_project, delete_project, get_all_projects}, setup::setup_project,
+  project::{create_new_project, delete_project, get_all_projects},
+  setup::setup_project,
 };
 
 mod data;

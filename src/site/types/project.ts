@@ -6,3 +6,7 @@ type GlobalProject = {
   lastSavedAt: string;
   noOfComponents: number;
 }
+
+export {
+  type GlobalProject,
+};

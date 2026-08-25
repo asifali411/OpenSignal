@@ -40,7 +40,24 @@ pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<(), Str
   let id = Uuid::new_v4().to_string();
 
   make_dir(app.clone(), id.clone())?;
-  save_file(app.clone(), format!("{id}/config.json"), b"{}".to_vec())?;
+
+let default_project_config = format!(
+r#"{{
+"id": "{}",
+"name": "{}",
+"createdAt": "{}",
+"lastSavedAt": "{}",
+"pref": {{
+  "grid": "line"
+}},
+
+"collections": [],
+"pinned": []
+}}"#,
+  id, name, now, now,
+);
+
+  save_file(app.clone(), format!("{id}/config.json"), default_project_config.into())?;
 
   projects.push(GlobalProject {
     id,
