@@ -6,7 +6,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Config } from "../types/config";
+import { Config } from "../../types/config";
 import { useToast } from "./ToastProvider";
 import { invoke } from "@tauri-apps/api/core";
 

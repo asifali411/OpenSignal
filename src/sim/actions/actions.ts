@@ -21,10 +21,12 @@ export const actions = {
   },
 
   zoomIn() {
+    if (World.camera.zoom > 10) return;
     World.camera.zoom *= ZOOM_FACTOR;
   },
 
   zoomOut() {
+    if (World.camera.zoom < 0.01) return;
     World.camera.zoom /= ZOOM_FACTOR;
   },
 };

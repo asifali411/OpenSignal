@@ -9,7 +9,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "./ToastProvider";
-import { GlobalProject } from "../types/project";
+import { GlobalProject } from "../../types/project";
 
 interface ProjectContextValue {
   projects: GlobalProject[];
