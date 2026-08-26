@@ -13,64 +13,34 @@ interface ActionContextValue {
 const ActionContext = createContext<ActionContextValue | null>(null);
 
 const ActionProvider = ({ children }: { children: ReactNode }) => {
-  const { world, changeWorld } = useWorld();
+  const { world } = useWorld();
   const PAN_SPEED = 5;
   const ZOOM_FACTOR = 1.01;
 
   const moveCameraLeft = () => {
-    changeWorld({
-      camera: {
-        ...world.camera,
-        x: world.camera.x - PAN_SPEED,
-      },
-    });
+    world.camera.x -= PAN_SPEED / world.camera.zoom;
   };
 
   const moveCameraRight = () => {
-    changeWorld({
-      camera: {
-        ...world.camera,
-        x: world.camera.x + PAN_SPEED,
-      },
-    });
+    world.camera.x += PAN_SPEED /world.camera.zoom;
   };
 
   const moveCameraUp = () => {
-    changeWorld({
-      camera: {
-        ...world.camera,
-        y: world.camera.y - PAN_SPEED,
-      },
-    });
+    world.camera.y -= PAN_SPEED / world.camera.zoom;
   };
 
   const moveCameraDown = () => {
-    changeWorld({
-      camera: {
-        ...world.camera,
-        y: world.camera.y + PAN_SPEED,
-      },
-    });
+    world.camera.y += PAN_SPEED / world.camera.zoom;
   };
 
   const zoomIn = () => {
     if (world.camera.zoom > 10) return;
-    changeWorld({
-      camera: {
-        ...world.camera,
-        zoom: world.camera.zoom * ZOOM_FACTOR,
-      },
-    });
+    world.camera.zoom *= ZOOM_FACTOR;
   };
 
   const zoomOut = () => {
     if (world.camera.zoom < 0.01) return;
-    changeWorld({
-      camera: {
-        ...world.camera,
-        zoom: world.camera.zoom / ZOOM_FACTOR,
-      },
-    });
+    world.camera.zoom /= ZOOM_FACTOR;
   };
 
   const value = useMemo<ActionContextValue>(

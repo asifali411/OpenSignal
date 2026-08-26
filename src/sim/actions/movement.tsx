@@ -28,12 +28,18 @@ const MovementProvider = ({ children }: { children: ReactNode }) => {
   } = useAction();
 
   const movementBindings = {
-    moveLeft: ["a", "ArrowLeft"],
-    moveRight: ["d", "ArrowRight"],
-    moveUp: ["w", "ArrowUp"],
-    moveDown: ["s", "ArrowDown"],
-    zoomIn: ["+"],
-    zoomOut: ["_"],
+    moveLeft: [["keya"], ["arrowleft"]],
+    moveRight: [["keyd"], ["arrowright"]],
+    moveUp: [["keyw"], ["arrowup"]],
+    moveDown: [["keys"], ["arrowdown"]],
+    zoomIn: [
+      ["shiftleft", "equal"],
+      ["shiftright", "equal"],
+    ],
+    zoomOut: [
+      ["shiftleft", "minus"],
+      ["shiftright", "minus"],
+    ],
   };
 
   const movementActions = {
@@ -48,7 +54,10 @@ const MovementProvider = ({ children }: { children: ReactNode }) => {
   const updateMovement = useCallback(
     (canvas: HTMLCanvasElement) => {
       for (const [action, keys] of Object.entries(movementBindings)) {
-        const isPressed = keys.some((key) => keyboard.isDown(key));
+
+        const isPressed = keys.some((key) =>
+          key.every((k) => keyboard.isDown(k))
+        );
 
         if (isPressed) {
           movementActions[action as keyof typeof movementActions]();
@@ -85,7 +94,7 @@ const MovementProvider = ({ children }: { children: ReactNode }) => {
 const useMovement = () => {
   const context = useContext(MovementContext);
   if (!context) {
-    throw new Error("useCanvas must be used within a CanvasProvider");
+    throw new Error("useMovement must be used within a MovementProvider");
   }
   return context;
 };
