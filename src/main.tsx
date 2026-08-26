@@ -5,15 +5,18 @@ import { ToastProvider } from "./site/providers/ToastProvider";
 import { BrowserRouter } from "react-router-dom";
 import { ProjectProvider } from "./site/providers/ProjectProvider";
 import { ConfigProvider } from "./site/providers/ConfigProvider";
+import { WorldProvider } from "@/sim/render/world";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ToastProvider>
       <ProjectProvider>
         <ConfigProvider>
-          <BrowserRouter>
-            <App />
-          </BrowserRouter>
+          <WorldProvider>
+            <BrowserRouter>
+              <App />
+            </BrowserRouter>
+          </WorldProvider>
         </ConfigProvider>
       </ProjectProvider>
     </ToastProvider>
