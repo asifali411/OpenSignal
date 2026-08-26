@@ -14,7 +14,7 @@ import { GlobalProject } from "../types/project";
 interface ProjectContextValue {
   projects: GlobalProject[];
   isLoading: boolean;
-  createProject: (projectName: string) => Promise<boolean>;
+  createProject: (projectName: string) => Promise<string | undefined>;
   deleteProject: (projectId: string) => Promise<boolean>;
   hasProject: (projectName: string) => boolean;
   refreshProjects: () => Promise<void>;
@@ -67,7 +67,7 @@ const ProjectProvider = ({ children }: ProjectProviderProps) => {
           variant: "error",
         });
 
-        return false;
+        return;
       }
 
       if (hasProject(normalizedName)) {
@@ -75,17 +75,17 @@ const ProjectProvider = ({ children }: ProjectProviderProps) => {
           variant: "error",
         });
 
-        return false;
+        return;
       }
 
       try {
-        await invoke("create_new_project", {
+        let projectId: string = await invoke("create_new_project", {
           name: normalizedName,
         });
 
         await refreshProjects();
 
-        return true;
+        return projectId;
       } catch (error) {
         console.error("Failed to create project:", error);
 
@@ -93,7 +93,7 @@ const ProjectProvider = ({ children }: ProjectProviderProps) => {
           variant: "error",
         });
 
-        return false;
+        return;
       }
     },
     [addToast, hasProject, refreshProjects],

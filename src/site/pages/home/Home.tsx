@@ -6,6 +6,7 @@ import { useToast } from "../../providers/ToastProvider";
 import { useNavigate } from "react-router-dom";
 import OpenProjectDialog from "@/site/components/dialog/open-project/OpenProjectDialog";
 import { useProject } from "@/site/providers/ProjectProvider";
+import { useConfig } from "@/site/providers/ConfigProvider";
 
 const Home = () => {
   
@@ -14,14 +15,30 @@ const Home = () => {
   const [openOpenDialog, setOpenOpenDialog] = useState<boolean>(false);
   const navigate = useNavigate();
   const { createProject } = useProject();
+  const { loadConfig } = useConfig();
 
   const handleCreateProject = async (projectName: string) => {
-    if (!await createProject(projectName)) return;
+    let projectId = await createProject(projectName);
+    if (!projectId) {
+      addToast("Invalid Project id", {
+        variant: "error",
+      });
+      return;
+    };
+
+    if (!await loadConfig(projectId)) return;
+
     addToast(`Created Project ${projectName}`, {
+      variant: "success",
       duration: 2000,
     });
     navigate("/workspace");
-  }
+  };
+
+  const handleOpenProject = async (projectId: string) => {
+    if (!await loadConfig(projectId)) return;
+    navigate("/workspace");
+  };
 
   const Actions = [
     {
@@ -90,7 +107,7 @@ const Home = () => {
 
               <OpenProjectDialog 
                 isOpen={openOpenDialog}
-                onOpenProject={() => {}}
+                onOpenProject={(projectId: string) => handleOpenProject(projectId)}
                 onClose={() => setOpenOpenDialog(false)}
               />
             </div>

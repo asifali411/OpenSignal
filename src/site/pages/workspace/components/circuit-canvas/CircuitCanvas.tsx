@@ -5,10 +5,12 @@ import { clearCanvas, drawBackground } from "@/sim/render/canvas";
 import { keyboard } from "@/sim/input/keyboard";
 import { updateMovement } from "@/sim/actions/movement";
 import { mouse } from "@/sim/input/mouse";
+import { useConfig } from "@/site/providers/ConfigProvider";
 
 const CircuitCanvas = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { addToast } = useToast();
+  const { config } = useConfig();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -25,6 +27,11 @@ const CircuitCanvas = () => {
       return;
     }
 
+    if (!config) {
+      addToast("Cannot load project configuration", { variant: "error" });
+      return;
+    }
+
     const resizeCanvas = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
@@ -33,7 +40,7 @@ const CircuitCanvas = () => {
 
     const resetCanvas = () => {
       clearCanvas(ctx, canvas.width, canvas.height);
-      drawBackground(ctx, canvas, "line");
+      drawBackground(ctx, canvas, config?.pref?.gird);
     };
 
     resizeCanvas();

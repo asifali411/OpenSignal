@@ -1,5 +1,6 @@
 import {
   createContext,
+  ReactNode,
   useCallback,
   useContext,
   useMemo,
@@ -12,32 +13,36 @@ import { invoke } from "@tauri-apps/api/core";
 interface ConfigContextValue {
   config: Config | null;
   isLoading: boolean;
-  refreshConfig: (id: string) => Promise<void>;
+  loadConfig: (id: string) => Promise<boolean>;
 }
 
 const ConfigContext = createContext<ConfigContextValue | null>(null);
 
-const ConfigProvider = ({ children }: { children: string }) => {
+const ConfigProvider = ({ children }: { children: ReactNode }) => {
   const [config, setConfig] = useState<Config | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const { addToast } = useToast();
 
-  const refreshConfig = useCallback(
+  const loadConfig = useCallback(
     async (id: string) => {
+      let isSuccess = false;
       try {
         setIsLoading(true);
         const config = await invoke<Config>("get_project_config", {
           id,
         });
         setConfig(config);
+        isSuccess = true;
       } catch (error) {
         console.error("Failed to fetch project configuration:", error);
         addToast("Failed to load project configuration", {
           variant: "error",
         });
+        isSuccess = false;
       } finally {
         setIsLoading(false);
+        return isSuccess;
       }
     },
     [addToast],
@@ -47,9 +52,9 @@ const ConfigProvider = ({ children }: { children: string }) => {
     () => ({
       config,
       isLoading,
-      refreshConfig,
+      loadConfig,
     }),
-    [config, isLoading, refreshConfig],
+    [config, isLoading, loadConfig],
   );
 
   return (
