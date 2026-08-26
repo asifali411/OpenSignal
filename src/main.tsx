@@ -7,6 +7,7 @@ import { ProjectProvider } from "./site/providers/ProjectProvider";
 import { ConfigProvider } from "./site/providers/ConfigProvider";
 import { WorldProvider } from "@/sim/render/world";
 import { CanvasProvider } from "./sim/render/canvas";
+import { ActionProvider } from "./sim/actions/actions";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -15,9 +16,11 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <ConfigProvider>
           <WorldProvider>
             <CanvasProvider>
-              <BrowserRouter>
-                <App />
-              </BrowserRouter>
+              <ActionProvider>
+                <BrowserRouter>
+                  <App />
+                </BrowserRouter>
+              </ActionProvider>
             </CanvasProvider>
           </WorldProvider>
         </ConfigProvider>
