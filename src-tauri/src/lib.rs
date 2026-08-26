@@ -1,5 +1,5 @@
 use crate::setup::{
-  project::{create_new_project, delete_project, get_all_projects},
+  project::{create_new_project, delete_project, get_all_projects, get_project_config},
   setup::setup_project,
 };
 
@@ -19,7 +19,8 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       create_new_project,
       get_all_projects,
-      delete_project
+      delete_project,
+      get_project_config,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

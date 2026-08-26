@@ -29,7 +29,7 @@ pub fn get_all_projects(app: tauri::AppHandle) -> Result<Vec<GlobalProject>, Str
 }
 
 #[tauri::command]
-pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<(), String> {
+pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<String, String> {
   let mut projects = get_all_projects(app.clone())?;
 
   if projects.iter().any(|p| p.name == name) {
@@ -60,7 +60,7 @@ r#"{{
   save_file(app.clone(), format!("{id}/config.json"), default_project_config.into())?;
 
   projects.push(GlobalProject {
-    id,
+    id: id.clone(),
     name,
     // TODO: handle version currectly rather than assuming it is `v1.0.0`
     version: "v1.0.0".to_string(),
@@ -72,7 +72,9 @@ r#"{{
   let json = serde_json::to_string(&projects)
     .expect("Failed to Create new Project")
     .into_bytes();
-  save_file(app, "projects.json".to_string(), json)
+  let _ = save_file(app, "projects.json".to_string(), json)?;
+
+  Ok(id)
 }
 
 #[tauri::command]
@@ -94,4 +96,11 @@ pub fn delete_project(app: tauri::AppHandle, id: String) -> Result<(), String> {
     .into_bytes();
 
   save_file(app, "projects.json".to_string(), json)
+}
+
+#[tauri::command]
+pub fn get_project_config(app: tauri::AppHandle, id: String) -> Result<String, String> {
+  let config = read_file(app, format!("{id}/config.json"))?;
+  let config = String::from_utf8(config).expect("Invalid characters");
+  Ok(config)
 }
