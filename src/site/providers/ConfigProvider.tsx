@@ -29,9 +29,10 @@ const ConfigProvider = ({ children }: { children: ReactNode }) => {
       let isSuccess = false;
       try {
         setIsLoading(true);
-        const config = await invoke<Config>("get_project_config", {
+        const config_string: string = await invoke<string>("get_project_config", {
           id,
         });
+        const config = JSON.parse(config_string);
         setConfig(config);
         isSuccess = true;
       } catch (error) {

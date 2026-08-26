@@ -6,7 +6,7 @@ type Config = {
   createdAt: string,
   lastSavedAt: string,
   pref: {
-    gird: GridType
+    grid: GridType
   },
 };
 

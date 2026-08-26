@@ -40,7 +40,7 @@ const CircuitCanvas = () => {
 
     const resetCanvas = () => {
       clearCanvas(ctx, canvas.width, canvas.height);
-      drawBackground(ctx, canvas, config?.pref?.gird);
+      drawBackground(ctx, canvas, config.pref.grid);
     };
 
     resizeCanvas();

@@ -4,7 +4,7 @@ const clearCanvas = (ctx: CanvasRenderingContext2D, width: number, height: numbe
   ctx.clearRect(0, 0, width, height);
 };
 
-const drawBackground = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, gridType: "dot" | "line" | null = "dot") => {
+const drawBackground = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, gridType: "dot" | "line" | null ) => {
   ctx.fillStyle = "#7c78a8";
   ctx.strokeStyle = "#7c78a8";
   ctx.globalAlpha = 0.5;
