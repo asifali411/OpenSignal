@@ -1,16 +1,17 @@
 import { useEffect, useRef } from "react";
 import styles from "../../Workspace.module.css";
 import { useToast } from "@/site/providers/ToastProvider";
-import { clearCanvas, drawBackground } from "@/sim/render/canvas";
 import { keyboard } from "@/sim/input/keyboard";
 import { updateMovement } from "@/sim/actions/movement";
 import { mouse } from "@/sim/input/mouse";
 import { useConfig } from "@/site/providers/ConfigProvider";
+import { useCanvas } from "@/sim/render/canvas";
 
 const CircuitCanvas = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { addToast } = useToast();
   const { config } = useConfig();
+  const { clearCanvas, drawBackground } = useCanvas();
 
   useEffect(() => {
     const canvas = canvasRef.current;

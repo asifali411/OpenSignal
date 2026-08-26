@@ -6,6 +6,7 @@ import { BrowserRouter } from "react-router-dom";
 import { ProjectProvider } from "./site/providers/ProjectProvider";
 import { ConfigProvider } from "./site/providers/ConfigProvider";
 import { WorldProvider } from "@/sim/render/world";
+import { CanvasProvider } from "./sim/render/canvas";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -13,9 +14,11 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <ProjectProvider>
         <ConfigProvider>
           <WorldProvider>
-            <BrowserRouter>
-              <App />
-            </BrowserRouter>
+            <CanvasProvider>
+              <BrowserRouter>
+                <App />
+              </BrowserRouter>
+            </CanvasProvider>
           </WorldProvider>
         </ConfigProvider>
       </ProjectProvider>
