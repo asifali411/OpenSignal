@@ -41,8 +41,8 @@ pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<String,
 
   make_dir(app.clone(), id.clone())?;
 
-let default_project_config = format!(
-r#"{{
+  let default_project_config = format!(
+    r#"{{
 "id": "{}",
 "name": "{}",
 "createdAt": "{}",
@@ -54,10 +54,14 @@ r#"{{
 "collections": [],
 "pinned": []
 }}"#,
-  id, name, now, now,
-);
+    id, name, now, now,
+  );
 
-  save_file(app.clone(), format!("{id}/config.json"), default_project_config.into())?;
+  save_file(
+    app.clone(),
+    format!("{id}/config.json"),
+    default_project_config.into(),
+  )?;
 
   projects.push(GlobalProject {
     id: id.clone(),

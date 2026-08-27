@@ -5,6 +5,7 @@ use crate::setup::{
 
 mod data;
 mod setup;
+mod sim;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
