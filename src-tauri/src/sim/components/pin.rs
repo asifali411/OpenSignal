@@ -1,7 +1,11 @@
-use crate::sim::signal::Signal;
+use crate::sim::types::{
+  id::{NetId, PinId},
+  pin_kind::PinKind,
+};
 
 #[derive(Debug, Clone)]
 pub struct Pin {
-  id: String,
-  value: Signal,
+  pub id: PinId,
+  pub kind: PinKind,
+  pub net: Option<NetId>,
 }

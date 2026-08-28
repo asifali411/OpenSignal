@@ -17,7 +17,6 @@ const ChipTray = ({
   const handleItemSelect = (_categoryLabel: string, item: ChipTrayItem) => {
     // TODO: wire this into placement-on-canvas logic
     addToast(`${item.name} selected`, { variant: "info" });
-    setOpenCategoryId(null);
   };
 
   const toggleCategory = (id: string) => {
