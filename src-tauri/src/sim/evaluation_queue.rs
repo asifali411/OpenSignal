@@ -1,10 +1,10 @@
 use indexmap::IndexSet;
 
-use crate::sim::primitives::id::{ChipId, NetId, PinId};
+use crate::sim::primitives::id::{ChipInstId, NetId};
 
 #[derive(Debug)]
 pub struct EvaluationQueue {
-  pub chips: IndexSet<ChipId>,
+  pub chips: IndexSet<ChipInstId>,
   pub nets: IndexSet<NetId>,
 }
 

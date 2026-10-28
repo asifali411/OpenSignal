@@ -1,7 +1,10 @@
-#[derive(Debug, Clone)]
-pub enum Value {
-  High,
-  Low,
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum LogicValue {
+  Bit(bool),
+  Bus(Vec<bool>),
   Unknown,
-  HighZ,
 }
+
+pub type Value = LogicValue;

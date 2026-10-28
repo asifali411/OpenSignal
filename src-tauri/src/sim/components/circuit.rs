@@ -2,12 +2,12 @@ use std::collections::HashMap;
 
 use crate::sim::{
   components::{chip::Chip, net::Net, port::Port},
-  primitives::id::{ChipId, NetId, PortId},
+  primitives::id::{ChipInstId, NetId, PortId},
 };
 
 #[derive(Debug, Clone)]
 pub struct Circuit {
-  pub chips: HashMap<ChipId, Chip>,
+  pub chips: HashMap<ChipInstId, Chip>,
   pub nets: HashMap<NetId, Net>,
   pub outputs: HashMap<PortId, Port>,
   pub inputs: HashMap<PortId, Port>,
