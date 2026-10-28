@@ -6,5 +6,3 @@ pub enum LogicValue {
   Bus(Vec<bool>),
   Unknown,
 }
-
-pub type Value = LogicValue;
