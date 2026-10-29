@@ -1,10 +1,13 @@
+import type { ChipKind } from "@/types/protocol";
+
 type ChipTrayItem = {
   name: string;
   description?: string;
+  kind?: ChipKind;
 };
 
 type ChipTrayCategory = {
-  id: string
+  id: string;
   label: string;
   items: ChipTrayItem[];
 };
@@ -13,7 +16,12 @@ const DEFAULT_TRAY_CATEGORIES: ChipTrayCategory[] = [
   {
     id: "basic-gates",
     label: "Basic Gates",
-    items: [{ name: "AND" }, { name: "OR" }, { name: "NOT" }, { name: "NAND" }],
+    items: [
+      { name: "AND", kind: "and" },
+      { name: "OR", kind: "or" },
+      { name: "NOT", kind: "not" },
+      { name: "NAND", kind: "nand" },
+    ],
   },
   {
     id: "input-output",
@@ -24,11 +32,7 @@ const DEFAULT_TRAY_CATEGORIES: ChipTrayCategory[] = [
     id: "my-chips",
     label: "My Chips",
     items: [],
-  }
+  },
 ];
 
-export {
-  type ChipTrayItem,
-  type ChipTrayCategory,
-  DEFAULT_TRAY_CATEGORIES
-};
+export { type ChipTrayItem, type ChipTrayCategory, DEFAULT_TRAY_CATEGORIES };

@@ -1,5 +1,7 @@
 import { createContext, ReactNode, useContext, useMemo } from "react";
 import type { Grid } from "../../types/canvas";
+import type { ChipViewInst } from "../../types/view";
+import { chipLayout } from "./chip-layout";
 import { useWorld } from "./world";
 
 interface CanvasContextValue {
@@ -13,9 +15,50 @@ interface CanvasContextValue {
     canvas: HTMLCanvasElement,
     gridType: Grid,
   ) => void;
+  drawChips: (
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    chips: ChipViewInst[],
+  ) => void;
 }
 
 const CanvasContext = createContext<CanvasContextValue | null>(null);
+
+const roundedRect = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+) => {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+};
+
+const drawPin = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+) => {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = "#9b96d0";
+  ctx.fill();
+  ctx.strokeStyle = "#2c2a40";
+  ctx.lineWidth = Math.max(1, radius / 2);
+  ctx.stroke();
+};
 
 const CanvasProvider = ({ children }: { children: ReactNode }) => {
   const { world, toScreen } = useWorld();
@@ -119,12 +162,59 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     ctx.stroke();
   };
 
+  const drawChips = (
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    chips: ChipViewInst[],
+  ) => {
+    const zoom = world.camera.zoom;
+
+    for (const chip of chips) {
+      const layout = chipLayout(chip.kind);
+      const topLeft = toScreen(
+        canvas,
+        chip.x - layout.width / 2,
+        chip.y - layout.height / 2,
+      );
+      const width = layout.width * zoom;
+      const height = layout.height * zoom;
+      const radius = 10 * zoom;
+
+      ctx.beginPath();
+      roundedRect(ctx, topLeft.x, topLeft.y, width, height, radius);
+      ctx.fillStyle = "#3d3b55";
+      ctx.fill();
+      ctx.lineWidth = Math.max(1, 2 * zoom);
+      ctx.strokeStyle = "#55526f";
+      ctx.stroke();
+
+      ctx.fillStyle = "#f2f0f8";
+      ctx.font = `${Math.max(10, 14 * zoom)}px Lexend, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(layout.label, topLeft.x + width / 2, topLeft.y + height / 2);
+
+      const pinRadius = Math.max(2, 5 * zoom);
+
+      for (let index = 0; index < layout.inputs; index += 1) {
+        const y = topLeft.y + (height * (index + 1)) / (layout.inputs + 1);
+        drawPin(ctx, topLeft.x, y, pinRadius);
+      }
+
+      for (let index = 0; index < layout.outputs; index += 1) {
+        const y = topLeft.y + (height * (index + 1)) / (layout.outputs + 1);
+        drawPin(ctx, topLeft.x + width, y, pinRadius);
+      }
+    }
+  };
+
   const value = useMemo<CanvasContextValue>(
     () => ({
       clearCanvas,
       drawBackground,
+      drawChips,
     }),
-    [clearCanvas, drawBackground],
+    [clearCanvas, drawBackground, drawChips],
   );
 
   return (

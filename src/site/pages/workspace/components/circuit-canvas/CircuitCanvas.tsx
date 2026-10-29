@@ -6,13 +6,17 @@ import { mouse } from "@/sim/input/mouse";
 import { useConfig } from "@/site/providers/ConfigProvider";
 import { useCanvas } from "@/sim/render/canvas";
 import { useMovement } from "@/sim/actions/movement";
+import { useChips } from "@/sim/render/chips";
 
 const CircuitCanvas = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { addToast } = useToast();
   const { config } = useConfig();
-  const { clearCanvas, drawBackground } = useCanvas();
+  const { clearCanvas, drawBackground, drawChips } = useCanvas();
   const { updateMovement } = useMovement();
+  const { chips } = useChips();
+  const chipsRef = useRef(chips);
+  chipsRef.current = chips;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -43,6 +47,7 @@ const CircuitCanvas = () => {
     const resetCanvas = () => {
       clearCanvas(ctx, canvas.width, canvas.height);
       drawBackground(ctx, canvas, config.pref.grid);
+      drawChips(ctx, canvas, chipsRef.current);
     };
 
     resizeCanvas();

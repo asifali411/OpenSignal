@@ -2,6 +2,7 @@ import { ChevronUp, MoreHorizontal } from "lucide-react";
 import styles from "../../Workspace.module.css";
 import { ChipTrayItem, DEFAULT_TRAY_CATEGORIES } from "../../default";
 import { useToast } from "@/site/providers/ToastProvider";
+import { useChips } from "@/sim/render/chips";
 import { useEffect, useRef } from "react";
 
 const ChipTray = ({
@@ -13,10 +14,15 @@ const ChipTray = ({
 }) => {
   const trayRef = useRef<HTMLDivElement>(null);
   const { addToast } = useToast();
+  const { placeChip } = useChips();
 
   const handleItemSelect = (_categoryLabel: string, item: ChipTrayItem) => {
-    // TODO: wire this into placement-on-canvas logic
-    addToast(`${item.name} selected`, { variant: "info" });
+    if (!item.kind) {
+      addToast(`${item.name} is not available yet`, { variant: "info" });
+      return;
+    }
+
+    void placeChip(item.kind);
   };
 
   const toggleCategory = (id: string) => {

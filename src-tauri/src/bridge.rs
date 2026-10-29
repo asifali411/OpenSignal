@@ -4,6 +4,11 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::{
   protocol::{Command, CommandBatch, Event, EventBatch, RejectReason, Scope, PROTOCOL_VERSION},
+  sim::{
+    components::chip::Chip,
+    primitives::{chip_kind::ChipKind, id::ChipInstId},
+    simulator::Simulator,
+  },
   subscription::{SubscriptionManager, SubscriptionSnapshot},
 };
 
@@ -12,12 +17,14 @@ const LOCK_ERROR: &str = "simulation bridge lock poisoned";
 
 pub struct BridgeState {
   pub subscriptions: Mutex<SubscriptionManager>,
+  pub simulator: Mutex<Simulator>,
 }
 
 impl BridgeState {
   pub fn new() -> Self {
     Self {
       subscriptions: Mutex::new(SubscriptionManager::new()),
+      simulator: Mutex::new(Simulator::new()),
     }
   }
 }
@@ -28,7 +35,11 @@ impl Default for BridgeState {
   }
 }
 
-pub fn handle_batch(batch: &CommandBatch, subscriptions: &mut SubscriptionManager) -> EventBatch {
+pub fn handle_batch(
+  batch: &CommandBatch,
+  subscriptions: &mut SubscriptionManager,
+  simulator: &mut Simulator,
+) -> EventBatch {
   if !batch.is_compatible() {
     let events = vec![Event::Rejected {
       seq: batch.seq_start,
@@ -42,7 +53,7 @@ pub fn handle_batch(batch: &CommandBatch, subscriptions: &mut SubscriptionManage
 
   let mut events = Vec::new();
   for (index, command) in batch.cmds.iter().enumerate() {
-    let result = apply_command(command, subscriptions);
+    let result = apply_command(command, subscriptions, simulator);
     events.extend(map_command_result(batch.seq_for(index), result));
   }
 
@@ -54,8 +65,14 @@ pub fn handle_batch(batch: &CommandBatch, subscriptions: &mut SubscriptionManage
 fn apply_command(
   command: &Command,
   subscriptions: &mut SubscriptionManager,
+  simulator: &mut Simulator,
 ) -> Result<Vec<Event>, RejectReason> {
   match command {
+    Command::AddChip {
+      scope,
+      chip_id,
+      kind,
+    } => add_chip(simulator, *scope, *chip_id, kind.clone()),
     Command::OpenScope { scope } => {
       subscriptions.open(*scope);
       Ok(vec![Event::ScopeOpened { scope: *scope }])
@@ -66,6 +83,37 @@ fn apply_command(
     }
     _ => Ok(Vec::new()),
   }
+}
+
+fn add_chip(
+  simulator: &mut Simulator,
+  scope: Scope,
+  chip_id: ChipInstId,
+  kind: ChipKind,
+) -> Result<Vec<Event>, RejectReason> {
+  if !matches!(scope, Scope::Root) {
+    return Err(RejectReason::NotSupported {
+      detail: "chips can only be added to the root scope for now".to_string(),
+    });
+  }
+
+  if matches!(kind, ChipKind::Custom(_)) {
+    return Err(RejectReason::NotSupported {
+      detail: "custom chips are not supported yet".to_string(),
+    });
+  }
+
+  if simulator.circuit.chips.contains_key(&chip_id) {
+    return Err(RejectReason::DuplicateChip { chip_id });
+  }
+
+  simulator.circuit.add_chip(Chip::new(chip_id, kind.clone()));
+
+  Ok(vec![Event::ChipAdded {
+    scope,
+    chip_id,
+    kind,
+  }])
 }
 
 fn map_command_result(seq: u64, result: Result<Vec<Event>, RejectReason>) -> Vec<Event> {
@@ -82,7 +130,9 @@ pub fn submit_commands(
   batch: CommandBatch,
 ) -> Result<EventBatch, String> {
   let mut subscriptions = state.subscriptions.lock().map_err(|_| LOCK_ERROR)?;
-  let events = handle_batch(&batch, &mut subscriptions);
+  let mut simulator = state.simulator.lock().map_err(|_| LOCK_ERROR)?;
+  let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+  drop(simulator);
   drop(subscriptions);
 
   app
@@ -134,8 +184,9 @@ mod tests {
   #[test]
   fn compatible_batch_is_acknowledged() {
     let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
     let batch = empty_batch(PROTOCOL_VERSION);
-    let events = handle_batch(&batch, &mut subscriptions);
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
     assert_eq!(events.events, vec![Event::Ack]);
     assert_eq!(events.batch_id, batch.batch_id);
     assert_eq!(events.seq_start, batch.seq_start);
@@ -144,8 +195,9 @@ mod tests {
   #[test]
   fn incompatible_batch_is_rejected() {
     let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
     let batch = empty_batch(PROTOCOL_VERSION + 1);
-    let events = handle_batch(&batch, &mut subscriptions);
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
     assert_eq!(
       events.events,
       vec![Event::Rejected {
@@ -159,12 +211,103 @@ mod tests {
   }
 
   #[test]
+  fn add_chip_command_adds_chip_and_emits_event() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::AddChip {
+        scope: Scope::Root,
+        chip_id,
+        kind: ChipKind::Nand,
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::ChipAdded {
+          scope: Scope::Root,
+          chip_id,
+          kind: ChipKind::Nand,
+        },
+        Event::Ack,
+      ]
+    );
+    assert_eq!(simulator.circuit.chips[&chip_id].kind, ChipKind::Nand);
+  }
+
+  #[test]
+  fn duplicate_chip_command_is_rejected() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let command = Command::AddChip {
+      scope: Scope::Root,
+      chip_id,
+      kind: ChipKind::And,
+    };
+
+    handle_batch(
+      &CommandBatch::new(1, 0, vec![command.clone()]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+    let events = handle_batch(
+      &CommandBatch::new(2, 1, vec![command]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::Rejected {
+          seq: 1,
+          reason: RejectReason::DuplicateChip { chip_id },
+        },
+        Event::Ack,
+      ]
+    );
+  }
+
+  #[test]
+  fn add_chip_outside_root_scope_is_rejected() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::AddChip {
+        scope: chip_scope(),
+        chip_id: ChipInstId(Uuid::new_v4()),
+        kind: ChipKind::Or,
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::NotSupported { .. },
+        ..
+      })
+    ));
+  }
+
+  #[test]
   fn open_scope_command_updates_subscriptions() {
     let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
     let scope = chip_scope();
     let batch = CommandBatch::new(1, 0, vec![Command::OpenScope { scope }]);
 
-    let events = handle_batch(&batch, &mut subscriptions);
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
 
     assert_eq!(
       events.events,
@@ -177,11 +320,12 @@ mod tests {
   #[test]
   fn close_scope_command_clears_open_scope() {
     let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
     let scope = chip_scope();
     subscriptions.open(scope);
     let batch = CommandBatch::new(1, 0, vec![Command::CloseScope { scope }]);
 
-    let events = handle_batch(&batch, &mut subscriptions);
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
 
     assert_eq!(
       events.events,
