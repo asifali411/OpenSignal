@@ -5,6 +5,8 @@ import {
   type Command,
   type CommandBatch,
   type EventBatch,
+  type Scope,
+  type SubscriptionSnapshot,
 } from "@/types/protocol";
 
 const EVENT_CHANNEL = "sim://events";
@@ -29,4 +31,17 @@ const onSimEvents = (
   return listen<EventBatch>(EVENT_CHANNEL, (event) => handler(event.payload));
 };
 
-export { submitCommands, onSimEvents };
+const setVisibleScopes = async (scopes: Scope[]): Promise<void> => {
+  await invoke("set_visible_scopes", { scopes });
+};
+
+const getSubscriptions = (): Promise<SubscriptionSnapshot> => {
+  return invoke<SubscriptionSnapshot>("get_subscriptions");
+};
+
+export {
+  submitCommands,
+  onSimEvents,
+  setVisibleScopes,
+  getSubscriptions,
+};

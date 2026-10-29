@@ -112,6 +112,11 @@ type EventBatch = {
   events: Event[];
 };
 
+type SubscriptionSnapshot = {
+  visible: Scope[];
+  open: Scope | null;
+};
+
 const PROTOCOL_VERSION = 1;
 
 export {
@@ -131,4 +136,5 @@ export {
   type Event,
   type CommandBatch,
   type EventBatch,
+  type SubscriptionSnapshot,
 };

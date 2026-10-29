@@ -1,5 +1,5 @@
 use crate::{
-  bridge::submit_commands,
+  bridge::{get_subscriptions, set_visible_scopes, submit_commands, BridgeState},
   setup::{
     project::{create_new_project, delete_project, get_all_projects, get_project_config},
     setup::setup_project,
@@ -11,10 +11,12 @@ mod data;
 mod protocol;
 mod setup;
 mod sim;
+mod subscription;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
+    .manage(BridgeState::new())
     .plugin(tauri_plugin_store::Builder::new().build())
     .plugin(tauri_plugin_opener::init())
     .setup(|app| {
@@ -28,6 +30,8 @@ pub fn run() {
       delete_project,
       get_project_config,
       submit_commands,
+      set_visible_scopes,
+      get_subscriptions,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

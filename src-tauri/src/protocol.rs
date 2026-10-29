@@ -124,6 +124,25 @@ pub enum Event {
   },
 }
 
+impl Event {
+  pub fn scope(&self) -> Option<Scope> {
+    match self {
+      Event::ChipAdded { scope, .. }
+      | Event::ChipRemoved { scope, .. }
+      | Event::WireAdded { scope, .. }
+      | Event::SetPin { scope, .. }
+      | Event::SetNet { scope, .. }
+      | Event::ScopeOpened { scope }
+      | Event::ScopeClosed { scope } => Some(*scope),
+      Event::Ack
+      | Event::Rejected { .. }
+      | Event::WireRejected { .. }
+      | Event::Tick { .. }
+      | Event::SimState { .. } => None,
+    }
+  }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
   tag = "type",
