@@ -9,12 +9,7 @@ pub fn nand(a: &LogicValue, b: &LogicValue) -> LogicValue {
       if x.len() != y.len() {
         return LogicValue::Unknown;
       }
-      LogicValue::Bus(
-        x.iter()
-          .zip(y.iter())
-          .map(|(x, y)| !(*x && *y))
-          .collect(),
-      )
+      LogicValue::Bus(x.iter().zip(y.iter()).map(|(x, y)| !(*x && *y)).collect())
     }
     _ => LogicValue::Unknown,
   }
@@ -51,10 +46,22 @@ mod tests {
 
   #[test]
   fn nand_truth_table() {
-    assert_eq!(nand(&LogicValue::Bit(false), &LogicValue::Bit(false)), LogicValue::Bit(true));
-    assert_eq!(nand(&LogicValue::Bit(false), &LogicValue::Bit(true)), LogicValue::Bit(true));
-    assert_eq!(nand(&LogicValue::Bit(true), &LogicValue::Bit(false)), LogicValue::Bit(true));
-    assert_eq!(nand(&LogicValue::Bit(true), &LogicValue::Bit(true)), LogicValue::Bit(false));
+    assert_eq!(
+      nand(&LogicValue::Bit(false), &LogicValue::Bit(false)),
+      LogicValue::Bit(true)
+    );
+    assert_eq!(
+      nand(&LogicValue::Bit(false), &LogicValue::Bit(true)),
+      LogicValue::Bit(true)
+    );
+    assert_eq!(
+      nand(&LogicValue::Bit(true), &LogicValue::Bit(false)),
+      LogicValue::Bit(true)
+    );
+    assert_eq!(
+      nand(&LogicValue::Bit(true), &LogicValue::Bit(true)),
+      LogicValue::Bit(false)
+    );
   }
 
   #[test]

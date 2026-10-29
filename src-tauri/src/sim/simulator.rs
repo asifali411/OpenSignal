@@ -1,4 +1,8 @@
-use crate::sim::{components::circuit::Circuit, evaluation_queue::EvaluationQueue};
+use crate::sim::{
+  components::circuit::Circuit,
+  evaluation_queue::EvaluationQueue,
+  validation::{validate, ValidationError},
+};
 
 #[derive(Debug)]
 pub struct Simulator {
@@ -22,6 +26,10 @@ impl Simulator {
 
   pub fn load_circuit(&mut self, circuit: Circuit) {
     self.circuit = circuit;
+  }
+
+  pub fn validate(&self) -> Vec<ValidationError> {
+    validate(&self.circuit)
   }
 
   pub fn step(&mut self) {
@@ -54,7 +62,9 @@ mod tests {
   #[test]
   fn zero_delay_settles_in_one_tick() {
     let mut sim = Simulator::new();
-    sim.evaluation_queue.enqueue_chip(ChipInstId(Uuid::new_v4()));
+    sim
+      .evaluation_queue
+      .enqueue_chip(ChipInstId(Uuid::new_v4()));
     let ticks = sim.run_until_idle();
     assert_eq!(ticks, 1);
     assert_eq!(sim.tick, 1);
@@ -64,7 +74,8 @@ mod tests {
   #[test]
   fn configurable_delay_advances_ticks() {
     let mut sim = Simulator::with_delay(2);
-    sim.evaluation_queue
+    sim
+      .evaluation_queue
       .schedule_chip(ChipInstId(Uuid::new_v4()), sim.tick);
     let ticks = sim.run_until_idle();
     assert_eq!(ticks, 3);
