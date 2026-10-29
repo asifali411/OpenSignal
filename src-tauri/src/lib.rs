@@ -1,8 +1,12 @@
-use crate::setup::{
-  project::{create_new_project, delete_project, get_all_projects, get_project_config},
-  setup::setup_project,
+use crate::{
+  bridge::submit_commands,
+  setup::{
+    project::{create_new_project, delete_project, get_all_projects, get_project_config},
+    setup::setup_project,
+  },
 };
 
+mod bridge;
 mod data;
 mod protocol;
 mod setup;
@@ -23,6 +27,7 @@ pub fn run() {
       get_all_projects,
       delete_project,
       get_project_config,
+      submit_commands,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
