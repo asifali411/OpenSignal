@@ -41,23 +41,38 @@ pub fn handle_batch(batch: &CommandBatch, subscriptions: &mut SubscriptionManage
   }
 
   let mut events = Vec::new();
-  for command in &batch.cmds {
-    match command {
-      Command::OpenScope { scope } => {
-        subscriptions.open(*scope);
-        events.push(Event::ScopeOpened { scope: *scope });
-      }
-      Command::CloseScope { scope } => {
-        subscriptions.close();
-        events.push(Event::ScopeClosed { scope: *scope });
-      }
-      _ => {}
-    }
+  for (index, command) in batch.cmds.iter().enumerate() {
+    let result = apply_command(command, subscriptions);
+    events.extend(map_command_result(batch.seq_for(index), result));
   }
 
   events.push(Event::Ack);
   let events = subscriptions.filter(events);
   EventBatch::new(batch.batch_id, batch.seq_start, events)
+}
+
+fn apply_command(
+  command: &Command,
+  subscriptions: &mut SubscriptionManager,
+) -> Result<Vec<Event>, RejectReason> {
+  match command {
+    Command::OpenScope { scope } => {
+      subscriptions.open(*scope);
+      Ok(vec![Event::ScopeOpened { scope: *scope }])
+    }
+    Command::CloseScope { scope } => {
+      subscriptions.close();
+      Ok(vec![Event::ScopeClosed { scope: *scope }])
+    }
+    _ => Ok(Vec::new()),
+  }
+}
+
+fn map_command_result(seq: u64, result: Result<Vec<Event>, RejectReason>) -> Vec<Event> {
+  match result {
+    Ok(events) => events,
+    Err(reason) => vec![Event::Rejected { seq, reason }],
+  }
 }
 
 #[tauri::command]
@@ -95,7 +110,10 @@ pub fn get_subscriptions(state: State<'_, BridgeState>) -> Result<SubscriptionSn
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::{protocol::Command, sim::primitives::id::ChipDefId};
+  use crate::{
+    protocol::Command,
+    sim::primitives::id::{ChipDefId, ChipInstId},
+  };
   use uuid::Uuid;
 
   fn empty_batch(v: u32) -> CommandBatch {
@@ -170,5 +188,22 @@ mod tests {
       vec![Event::ScopeClosed { scope }, Event::Ack]
     );
     assert_eq!(subscriptions.open_scope(), None);
+  }
+
+  #[test]
+  fn command_error_maps_to_rejected_event_with_sequence() {
+    let reason = RejectReason::UnknownChip {
+      chip_id: ChipInstId(Uuid::new_v4()),
+    };
+
+    let events = map_command_result(12, Err(reason.clone()));
+
+    assert_eq!(events, vec![Event::Rejected { seq: 12, reason }]);
+  }
+
+  #[test]
+  fn successful_command_events_pass_through_without_per_command_ack() {
+    let events = map_command_result(5, Ok(vec![Event::Tick { tick: 1 }]));
+    assert_eq!(events, vec![Event::Tick { tick: 1 }]);
   }
 }

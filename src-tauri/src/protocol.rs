@@ -167,6 +167,18 @@ impl RejectReason {
   }
 }
 
+impl From<ValidationError> for RejectReason {
+  fn from(error: ValidationError) -> Self {
+    Self::validation(vec![error])
+  }
+}
+
+impl From<Vec<ValidationError>> for RejectReason {
+  fn from(errors: Vec<ValidationError>) -> Self {
+    Self::validation(errors)
+  }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandBatch {
@@ -365,5 +377,22 @@ mod tests {
     assert_eq!(json["type"], "unsupported_version");
     assert_eq!(json["expected"], PROTOCOL_VERSION);
     assert_eq!(json["found"], 99);
+  }
+
+  #[test]
+  fn validation_errors_map_to_reject_reason() {
+    let error = ValidationError::MultipleDrivers {
+      net: NetId(Uuid::new_v4()),
+      drivers: 2,
+    };
+
+    let reason: RejectReason = error.clone().into();
+
+    assert_eq!(
+      reason,
+      RejectReason::Validation {
+        errors: vec![error]
+      }
+    );
   }
 }
