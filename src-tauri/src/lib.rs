@@ -4,6 +4,7 @@ use crate::setup::{
 };
 
 mod data;
+mod protocol;
 mod setup;
 mod sim;
 

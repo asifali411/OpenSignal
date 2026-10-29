@@ -1,14 +1,19 @@
 use std::collections::HashMap;
 
 use indexmap::IndexSet;
+use serde::{Deserialize, Serialize};
 
 use crate::sim::{
-  components::circuit::Circuit, primitives::{
-    color::Color, id::{ChipInstId, NetId, PinId}, pin_kind::PinDir,
+  components::circuit::Circuit,
+  primitives::{
+    color::Color,
+    id::{ChipInstId, NetId, PinId},
+    pin_kind::PinDir,
   },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ValidationError {
   UnknownPin(PinId),
   WidthMismatch {

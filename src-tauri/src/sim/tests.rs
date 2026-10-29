@@ -176,26 +176,17 @@ fn nand_sr_latch_sets_holds_and_resets() {
   connect(&mut circuit, q_bar, n1_in[1]);
   connect(&mut circuit, q, n2_in[1]);
 
-  let set = HashMap::from([
-    (s, LogicValue::Bit(false)),
-    (r, LogicValue::Bit(true)),
-  ]);
+  let set = HashMap::from([(s, LogicValue::Bit(false)), (r, LogicValue::Bit(true))]);
   let values = settle(&mut circuit, &set, 64);
   assert_eq!(values.get(&q), Some(&LogicValue::Bit(true)));
   assert_eq!(values.get(&q_bar), Some(&LogicValue::Bit(false)));
 
-  let hold = HashMap::from([
-    (s, LogicValue::Bit(true)),
-    (r, LogicValue::Bit(true)),
-  ]);
+  let hold = HashMap::from([(s, LogicValue::Bit(true)), (r, LogicValue::Bit(true))]);
   let values = settle(&mut circuit, &hold, 64);
   assert_eq!(values.get(&q), Some(&LogicValue::Bit(true)));
   assert_eq!(values.get(&q_bar), Some(&LogicValue::Bit(false)));
 
-  let reset = HashMap::from([
-    (s, LogicValue::Bit(true)),
-    (r, LogicValue::Bit(false)),
-  ]);
+  let reset = HashMap::from([(s, LogicValue::Bit(true)), (r, LogicValue::Bit(false))]);
   let values = settle(&mut circuit, &reset, 64);
   assert_eq!(values.get(&q), Some(&LogicValue::Bit(false)));
   assert_eq!(values.get(&q_bar), Some(&LogicValue::Bit(true)));
@@ -229,16 +220,10 @@ fn nand_half_adder_truth_table() {
 
   for a_bit in [false, true] {
     for b_bit in [false, true] {
-      let inputs = HashMap::from([
-        (a, LogicValue::Bit(a_bit)),
-        (b, LogicValue::Bit(b_bit)),
-      ]);
+      let inputs = HashMap::from([(a, LogicValue::Bit(a_bit)), (b, LogicValue::Bit(b_bit))]);
       let values = settle(&mut circuit, &inputs, 64);
       assert_eq!(values.get(&sum), Some(&LogicValue::Bit(a_bit ^ b_bit)));
-      assert_eq!(
-        values.get(&carry),
-        Some(&LogicValue::Bit(a_bit && b_bit))
-      );
+      assert_eq!(values.get(&carry), Some(&LogicValue::Bit(a_bit && b_bit)));
     }
   }
 }
