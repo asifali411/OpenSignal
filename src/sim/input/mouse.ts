@@ -85,6 +85,10 @@ class Mouse {
 
     if (!button || !this.canvas) return;
 
+    if (button === "middle") {
+      e.preventDefault();
+    }
+
     const rect = this.canvas.getBoundingClientRect();
 
     this.position.x = e.clientX - rect.left;
@@ -118,17 +122,17 @@ class Mouse {
   start(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
 
-    canvas.addEventListener("mousemove", this.onMouseMove);
     canvas.addEventListener("mousedown", this.onMouseDown);
-    canvas.addEventListener("mouseup", this.onMouseUp);
+    window.addEventListener("mousemove", this.onMouseMove);
+    window.addEventListener("mouseup", this.onMouseUp);
   }
 
   stop() {
     if (!this.canvas) return;
 
-    this.canvas.removeEventListener("mousemove", this.onMouseMove);
     this.canvas.removeEventListener("mousedown", this.onMouseDown);
-    this.canvas.removeEventListener("mouseup", this.onMouseUp);
+    window.removeEventListener("mousemove", this.onMouseMove);
+    window.removeEventListener("mouseup", this.onMouseUp);
 
     this.canvas = null;
   }

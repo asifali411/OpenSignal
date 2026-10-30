@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
 } from "react";
 import { useWorld } from "../render/world";
 import { useAction } from "../actions/actions";
@@ -51,6 +52,8 @@ const MovementProvider = ({ children }: { children: ReactNode }) => {
     zoomOut,
   };
 
+  const panStart = useRef<{ x: number; y: number } | null>(null);
+
   const updateMovement = useCallback(
     (canvas: HTMLCanvasElement) => {
       for (const [action, keys] of Object.entries(movementBindings)) {
@@ -64,13 +67,22 @@ const MovementProvider = ({ children }: { children: ReactNode }) => {
         }
       }
 
-      if (mouse.drag.active && mouse.drag.button === "left") {
-        canvas.style.cursor = "move";
+      const isPanning =
+        mouse.drag.active &&
+        (mouse.drag.button === "left" || mouse.drag.button === "middle");
+
+      if (isPanning) {
+        if (!panStart.current) {
+          panStart.current = { x: world.camera.x, y: world.camera.y };
+        }
+
         world.camera.x =
-          mouse.drag.startX - mouse.drag.deltaX / world.camera.zoom;
+          panStart.current.x - mouse.drag.deltaX / world.camera.zoom;
         world.camera.y =
-          mouse.drag.startY - mouse.drag.deltaY / world.camera.zoom;
+          panStart.current.y - mouse.drag.deltaY / world.camera.zoom;
+        canvas.style.cursor = "grabbing";
       } else {
+        panStart.current = null;
         canvas.style.cursor = "default";
       }
     },
