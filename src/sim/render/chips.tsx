@@ -16,11 +16,17 @@ import type {
   PinId,
   RejectReason,
   Scope,
+  SubscriptionSnapshot,
   WireId,
 } from "@/types/protocol";
 import type { ChipViewInst, ViewPin, WireView } from "@/types/view";
 import { useToast } from "@/site/providers/ToastProvider";
-import { onSimEvents, submitCommands } from "../bridge";
+import {
+  getSubscriptions,
+  onSimEvents,
+  setVisibleScopes,
+  submitCommands,
+} from "../bridge";
 import { chipLayout, findPinById } from "./chip-layout";
 import { useWorld } from "./world";
 
@@ -29,6 +35,7 @@ interface ChipsContextValue {
   wires: WireView[];
   pinValues: Record<PinId, LogicValue>;
   netValues: Record<NetId, LogicValue>;
+  subscriptions: SubscriptionSnapshot | null;
   pendingPinId: PinId | null;
   placeChip: (kind: ChipKind) => Promise<void>;
   connectPin: (pinId: PinId) => Promise<void>;
@@ -89,9 +96,54 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const [wires, setWires] = useState<WireView[]>([]);
   const [pinValues, setPinValues] = useState<Record<PinId, LogicValue>>({});
   const [netValues, setNetValues] = useState<Record<NetId, LogicValue>>({});
+  const [subscriptions, setSubscriptions] =
+    useState<SubscriptionSnapshot | null>(null);
   const [pendingPinId, setPendingPinId] = useState<PinId | null>(null);
   const { world } = useWorld();
   const { addToast } = useToast();
+
+  useEffect(() => {
+    let disposed = false;
+
+    const syncSubscriptions = async () => {
+      try {
+        const snapshot = await getSubscriptions();
+
+        if (disposed) {
+          return;
+        }
+
+        const hasRoot = snapshot.visible.some(
+          (scope) => scope.type === "root",
+        );
+        const visible = hasRoot
+          ? snapshot.visible
+          : [ROOT_SCOPE, ...snapshot.visible];
+
+        await setVisibleScopes(visible);
+
+        if (disposed) {
+          return;
+        }
+
+        setSubscriptions(await getSubscriptions());
+      } catch (error) {
+        console.error("Failed to subscribe to the top-level scope:", error);
+
+        if (!disposed) {
+          addToast("Failed to subscribe to the circuit", {
+            variant: "error",
+          });
+        }
+      }
+    };
+
+    void syncSubscriptions();
+
+    return () => {
+      disposed = true;
+    };
+  }, [addToast]);
 
   useEffect(() => {
     let disposed = false;
@@ -412,6 +464,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       wires,
       pinValues,
       netValues,
+      subscriptions,
       pendingPinId,
       placeChip,
       connectPin,
@@ -424,6 +477,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       wires,
       pinValues,
       netValues,
+      subscriptions,
       pendingPinId,
       placeChip,
       connectPin,
