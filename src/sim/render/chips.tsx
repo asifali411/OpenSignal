@@ -110,6 +110,36 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           pins[event.pinId] = event.value;
         } else if (event.type === "set_net") {
           nets[event.netId] = event.value;
+        } else if (event.type === "wire_added") {
+          setWires((prev) => {
+            const existing = prev.find((wire) => wire.id === event.wireId);
+
+            if (existing) {
+              if (!existing.pending) {
+                return prev;
+              }
+
+              return prev.map((wire) =>
+                wire.id === event.wireId ? { ...wire, pending: false } : wire,
+              );
+            }
+
+            return [
+              ...prev,
+              {
+                id: event.wireId,
+                fromPin: event.fromPin,
+                toPin: event.toPin,
+              },
+            ];
+          });
+        } else if (
+          event.type === "wire_removed" ||
+          event.type === "wire_rejected"
+        ) {
+          setWires((prev) =>
+            prev.filter((wire) => wire.id !== event.wireId),
+          );
         }
       }
 
@@ -225,6 +255,15 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       const toPin = pendingIsOutput ? target.pin : pending.pin;
       const wireId = crypto.randomUUID();
 
+      setPendingPinId(null);
+      setWires((prev) => [
+        ...prev,
+        { id: wireId, fromPin: fromPin.id, toPin: toPin.id, pending: true },
+      ]);
+
+      const removeOptimisticWire = () =>
+        setWires((prev) => prev.filter((wire) => wire.id !== wireId));
+
       try {
         const batch = await submitCommands([
           {
@@ -241,7 +280,20 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         );
 
         if (rejected && rejected.type === "rejected") {
+          removeOptimisticWire();
           addToast(describeRejection(rejected.reason), { variant: "error" });
+          return;
+        }
+
+        const wireRejected = batch.events.find(
+          (event) => event.type === "wire_rejected" && event.wireId === wireId,
+        );
+
+        if (wireRejected && wireRejected.type === "wire_rejected") {
+          removeOptimisticWire();
+          addToast(describeRejection(wireRejected.reason), {
+            variant: "error",
+          });
           return;
         }
 
@@ -250,19 +302,20 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         );
 
         if (!added || added.type !== "wire_added") {
+          removeOptimisticWire();
           addToast("Wire connection was not confirmed", { variant: "error" });
           return;
         }
 
-        setWires((prev) => [
-          ...prev,
-          { id: wireId, fromPin: fromPin.id, toPin: toPin.id },
-        ]);
+        setWires((prev) =>
+          prev.map((wire) =>
+            wire.id === wireId ? { ...wire, pending: false } : wire,
+          ),
+        );
       } catch (error) {
+        removeOptimisticWire();
         console.error("Failed to connect pins:", error);
         addToast("Failed to connect pins", { variant: "error" });
-      } finally {
-        setPendingPinId(null);
       }
     },
     [addToast, chips, pendingPinId],

@@ -17,6 +17,7 @@ type WireView = {
   id: WireId;
   fromPin: PinId;
   toPin: PinId;
+  pending?: boolean;
 };
 
 export { type ViewPin, type ChipViewInst, type WireView };

@@ -266,11 +266,13 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       const startScreen = toScreen(canvas, start.x, start.y);
       const endScreen = toScreen(canvas, end.x, end.y);
 
+      ctx.globalAlpha = wire.pending ? 0.5 : 1;
       ctx.strokeStyle = valueColor(pinValues[wire.fromPin]);
       ctx.beginPath();
       ctx.moveTo(startScreen.x, startScreen.y);
       ctx.lineTo(endScreen.x, endScreen.y);
       ctx.stroke();
+      ctx.globalAlpha = 1;
     }
 
     if (pendingPinId && previewEnd) {
