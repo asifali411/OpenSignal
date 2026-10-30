@@ -7,7 +7,9 @@ import {
   useState,
 } from "react";
 import type {
+  ChipInstId,
   ChipKind,
+  LogicValue,
   PinDir,
   PinId,
   RejectReason,
@@ -23,10 +25,13 @@ import { useWorld } from "./world";
 interface ChipsContextValue {
   chips: ChipViewInst[];
   wires: WireView[];
+  pinValues: Record<PinId, LogicValue>;
   pendingPinId: PinId | null;
   placeChip: (kind: ChipKind) => Promise<void>;
   connectPin: (pinId: PinId) => Promise<void>;
   disconnectWire: (wireId: WireId) => Promise<void>;
+  setInput: (pinId: PinId, value: LogicValue) => Promise<void>;
+  toggleInput: (chipId: ChipInstId) => Promise<void>;
 }
 
 const ChipsContext = createContext<ChipsContextValue | null>(null);
@@ -73,9 +78,13 @@ const describeRejection = (reason: RejectReason): string => {
   }
 };
 
+const isBitHigh = (value: LogicValue | undefined) =>
+  typeof value === "object" && value !== null && "Bit" in value && value.Bit;
+
 const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const [chips, setChips] = useState<ChipViewInst[]>([]);
   const [wires, setWires] = useState<WireView[]>([]);
+  const [pinValues, setPinValues] = useState<Record<PinId, LogicValue>>({});
   const [pendingPinId, setPendingPinId] = useState<PinId | null>(null);
   const { world } = useWorld();
   const { addToast } = useToast();
@@ -241,16 +250,79 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     [addToast],
   );
 
+  const setInput = useCallback(
+    async (pinId: PinId, value: LogicValue) => {
+      try {
+        const batch = await submitCommands([
+          { type: "set_input", scope: ROOT_SCOPE, pinId, value },
+        ]);
+
+        const rejected = batch.events.find(
+          (event) => event.type === "rejected",
+        );
+
+        if (rejected && rejected.type === "rejected") {
+          addToast(describeRejection(rejected.reason), { variant: "error" });
+          return;
+        }
+
+        const confirmed = batch.events.find(
+          (event) => event.type === "set_pin" && event.pinId === pinId,
+        );
+
+        if (!confirmed || confirmed.type !== "set_pin") {
+          addToast("Input change was not confirmed", { variant: "error" });
+          return;
+        }
+
+        setPinValues((prev) => ({ ...prev, [pinId]: confirmed.value }));
+      } catch (error) {
+        console.error("Failed to set input:", error);
+        addToast("Failed to set input", { variant: "error" });
+      }
+    },
+    [addToast],
+  );
+
+  const toggleInput = useCallback(
+    async (chipId: ChipInstId) => {
+      const chip = chips.find((candidate) => candidate.id === chipId);
+      const pin = chip?.pins.find(
+        (candidate) => candidate.dir === "Out" || candidate.dir === "InOut",
+      );
+
+      if (!pin) {
+        return;
+      }
+
+      await setInput(pin.id, { Bit: !isBitHigh(pinValues[pin.id]) });
+    },
+    [chips, pinValues, setInput],
+  );
+
   const value = useMemo<ChipsContextValue>(
     () => ({
       chips,
       wires,
+      pinValues,
       pendingPinId,
       placeChip,
       connectPin,
       disconnectWire,
+      setInput,
+      toggleInput,
     }),
-    [chips, wires, pendingPinId, placeChip, connectPin, disconnectWire],
+    [
+      chips,
+      wires,
+      pinValues,
+      pendingPinId,
+      placeChip,
+      connectPin,
+      disconnectWire,
+      setInput,
+      toggleInput,
+    ],
   );
 
   return (

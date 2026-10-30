@@ -26,7 +26,11 @@ const DEFAULT_TRAY_CATEGORIES: ChipTrayCategory[] = [
   {
     id: "input-output",
     label: "Input / Output",
-    items: [{ name: "IN" }, { name: "OUT" }, { name: "LED" }],
+    items: [
+      { name: "IN", kind: "in1" },
+      { name: "OUT", kind: "out1" },
+      { name: "LED" },
+    ],
   },
   {
     id: "my-chips",

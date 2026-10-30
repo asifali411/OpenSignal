@@ -1,6 +1,6 @@
 import { createContext, ReactNode, useContext, useMemo } from "react";
 import type { Grid } from "../../types/canvas";
-import type { PinId } from "../../types/protocol";
+import type { LogicValue, PinId } from "../../types/protocol";
 import type { ChipViewInst, WireView } from "../../types/view";
 import type { Point } from "../../types/world";
 import { chipLayout, findPinAnchor, pinAnchor } from "./chip-layout";
@@ -21,6 +21,7 @@ interface CanvasContextValue {
     ctx: CanvasRenderingContext2D,
     canvas: HTMLCanvasElement,
     chips: ChipViewInst[],
+    pinValues: Record<PinId, LogicValue>,
   ) => void;
   drawWires: (
     ctx: CanvasRenderingContext2D,
@@ -176,11 +177,21 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     ctx: CanvasRenderingContext2D,
     canvas: HTMLCanvasElement,
     chips: ChipViewInst[],
+    pinValues: Record<PinId, LogicValue>,
   ) => {
     const zoom = world.camera.zoom;
 
     for (const chip of chips) {
       const layout = chipLayout(chip.kind);
+      const outputPin = chip.pins.find(
+        (pin) => pin.dir === "Out" || pin.dir === "InOut",
+      );
+      const outputValue = outputPin ? pinValues[outputPin.id] : undefined;
+      const isHigh =
+        typeof outputValue === "object" &&
+        outputValue !== null &&
+        "Bit" in outputValue &&
+        outputValue.Bit;
       const topLeft = toScreen(
         canvas,
         chip.x - layout.width / 2,
@@ -192,7 +203,8 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
 
       ctx.beginPath();
       roundedRect(ctx, topLeft.x, topLeft.y, width, height, radius);
-      ctx.fillStyle = "#3d3b55";
+      ctx.fillStyle =
+        chip.kind === "in1" && isHigh ? "#4f7d63" : "#3d3b55";
       ctx.fill();
       ctx.lineWidth = Math.max(1, 2 * zoom);
       ctx.strokeStyle = "#55526f";

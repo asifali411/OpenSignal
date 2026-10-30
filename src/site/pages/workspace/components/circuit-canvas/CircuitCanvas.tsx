@@ -8,7 +8,7 @@ import { useCanvas } from "@/sim/render/canvas";
 import { useMovement } from "@/sim/actions/movement";
 import { useChips } from "@/sim/render/chips";
 import { useWorld } from "@/sim/render/world";
-import { findPinAt, findWireAt } from "@/sim/render/hit-test";
+import { findChipAt, findPinAt, findWireAt } from "@/sim/render/hit-test";
 
 const CircuitCanvas = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -17,17 +17,29 @@ const CircuitCanvas = () => {
   const { clearCanvas, drawBackground, drawChips, drawWires } = useCanvas();
   const { updateMovement } = useMovement();
   const { world, toWorld } = useWorld();
-  const { chips, wires, pendingPinId, connectPin, disconnectWire } = useChips();
+  const {
+    chips,
+    wires,
+    pinValues,
+    pendingPinId,
+    connectPin,
+    disconnectWire,
+    toggleInput,
+  } = useChips();
   const chipsRef = useRef(chips);
   const wiresRef = useRef(wires);
+  const pinValuesRef = useRef(pinValues);
   const pendingPinIdRef = useRef(pendingPinId);
   const connectPinRef = useRef(connectPin);
   const disconnectWireRef = useRef(disconnectWire);
+  const toggleInputRef = useRef(toggleInput);
   chipsRef.current = chips;
   wiresRef.current = wires;
+  pinValuesRef.current = pinValues;
   pendingPinIdRef.current = pendingPinId;
   connectPinRef.current = connectPin;
   disconnectWireRef.current = disconnectWire;
+  toggleInputRef.current = toggleInput;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -70,7 +82,7 @@ const CircuitCanvas = () => {
         pendingPinIdRef.current,
         previewEnd,
       );
-      drawChips(ctx, canvas, chipsRef.current);
+      drawChips(ctx, canvas, chipsRef.current, pinValuesRef.current);
     };
 
     const handleCanvasClick = (event: MouseEvent) => {
@@ -101,6 +113,13 @@ const CircuitCanvas = () => {
 
       if (wireHit) {
         void disconnectWireRef.current(wireHit.id);
+        return;
+      }
+
+      const chipHit = findChipAt(chipsRef.current, point);
+
+      if (chipHit && chipHit.kind === "in1") {
+        void toggleInputRef.current(chipHit.id);
       }
     };
 

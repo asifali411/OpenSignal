@@ -1,6 +1,6 @@
 import type { ChipViewInst, ViewPin, WireView } from "@/types/view";
 import type { Point } from "@/types/world";
-import { findPinAnchor, pinAnchor } from "./chip-layout";
+import { chipLayout, findPinAnchor, pinAnchor } from "./chip-layout";
 
 type PinHit = {
   chip: ChipViewInst;
@@ -54,6 +54,29 @@ const findPinAt = (
   return closest;
 };
 
+const findChipAt = (
+  chips: ChipViewInst[],
+  point: Point,
+): ChipViewInst | null => {
+  for (let index = chips.length - 1; index >= 0; index -= 1) {
+    const chip = chips[index];
+    const layout = chipLayout(chip.kind);
+    const left = chip.x - layout.width / 2;
+    const top = chip.y - layout.height / 2;
+
+    if (
+      point.x >= left &&
+      point.x <= left + layout.width &&
+      point.y >= top &&
+      point.y <= top + layout.height
+    ) {
+      return chip;
+    }
+  }
+
+  return null;
+};
+
 const findWireAt = (
   chips: ChipViewInst[],
   wires: WireView[],
@@ -82,4 +105,4 @@ const findWireAt = (
   return closest;
 };
 
-export { findPinAt, findWireAt };
+export { findPinAt, findWireAt, findChipAt };
