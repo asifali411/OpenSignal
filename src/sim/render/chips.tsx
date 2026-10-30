@@ -3,6 +3,7 @@ import {
   ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -10,6 +11,7 @@ import type {
   ChipInstId,
   ChipKind,
   LogicValue,
+  NetId,
   PinDir,
   PinId,
   RejectReason,
@@ -18,7 +20,7 @@ import type {
 } from "@/types/protocol";
 import type { ChipViewInst, ViewPin, WireView } from "@/types/view";
 import { useToast } from "@/site/providers/ToastProvider";
-import { submitCommands } from "../bridge";
+import { onSimEvents, submitCommands } from "../bridge";
 import { chipLayout, findPinById } from "./chip-layout";
 import { useWorld } from "./world";
 
@@ -26,6 +28,7 @@ interface ChipsContextValue {
   chips: ChipViewInst[];
   wires: WireView[];
   pinValues: Record<PinId, LogicValue>;
+  netValues: Record<NetId, LogicValue>;
   pendingPinId: PinId | null;
   placeChip: (kind: ChipKind) => Promise<void>;
   connectPin: (pinId: PinId) => Promise<void>;
@@ -85,9 +88,59 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const [chips, setChips] = useState<ChipViewInst[]>([]);
   const [wires, setWires] = useState<WireView[]>([]);
   const [pinValues, setPinValues] = useState<Record<PinId, LogicValue>>({});
+  const [netValues, setNetValues] = useState<Record<NetId, LogicValue>>({});
   const [pendingPinId, setPendingPinId] = useState<PinId | null>(null);
   const { world } = useWorld();
   const { addToast } = useToast();
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    onSimEvents((batch) => {
+      if (disposed) {
+        return;
+      }
+
+      const pins: Record<PinId, LogicValue> = {};
+      const nets: Record<NetId, LogicValue> = {};
+
+      for (const event of batch.events) {
+        if (event.type === "set_pin") {
+          pins[event.pinId] = event.value;
+        } else if (event.type === "set_net") {
+          nets[event.netId] = event.value;
+        }
+      }
+
+      if (Object.keys(pins).length > 0) {
+        setPinValues((prev) => ({ ...prev, ...pins }));
+      }
+
+      if (Object.keys(nets).length > 0) {
+        setNetValues((prev) => ({ ...prev, ...nets }));
+      }
+    })
+      .then((stop) => {
+        if (disposed) {
+          stop();
+          return;
+        }
+
+        unlisten = stop;
+      })
+      .catch((error) => {
+        console.error("Failed to subscribe to simulation events:", error);
+        addToast("Failed to subscribe to simulation events", {
+          variant: "error",
+        });
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [addToast]);
 
   const placeChip = useCallback(
     async (kind: ChipKind) => {
@@ -305,6 +358,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       chips,
       wires,
       pinValues,
+      netValues,
       pendingPinId,
       placeChip,
       connectPin,
@@ -316,6 +370,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       chips,
       wires,
       pinValues,
+      netValues,
       pendingPinId,
       placeChip,
       connectPin,

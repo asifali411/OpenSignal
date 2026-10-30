@@ -28,6 +28,7 @@ interface CanvasContextValue {
     canvas: HTMLCanvasElement,
     chips: ChipViewInst[],
     wires: WireView[],
+    pinValues: Record<PinId, LogicValue>,
     pendingPinId: PinId | null,
     previewEnd: Point | null,
   ) => void;
@@ -56,15 +57,28 @@ const roundedRect = (
   ctx.closePath();
 };
 
+const valueColor = (value: LogicValue | undefined) => {
+  if (value === undefined || value === "Unknown") {
+    return "#9b96d0";
+  }
+
+  if ("Bit" in value) {
+    return value.Bit ? "#65b89a" : "#55526f";
+  }
+
+  return "#d0a86a";
+};
+
 const drawPin = (
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   radius: number,
+  value: LogicValue | undefined,
 ) => {
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fillStyle = "#9b96d0";
+  ctx.fillStyle = valueColor(value);
   ctx.fill();
   ctx.strokeStyle = "#2c2a40";
   ctx.lineWidth = Math.max(1, radius / 2);
@@ -221,7 +235,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       for (const pin of chip.pins) {
         const anchor = pinAnchor(chip, pin);
         const screen = toScreen(canvas, anchor.x, anchor.y);
-        drawPin(ctx, screen.x, screen.y, pinRadius);
+        drawPin(ctx, screen.x, screen.y, pinRadius, pinValues[pin.id]);
       }
     }
   };
@@ -231,6 +245,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     canvas: HTMLCanvasElement,
     chips: ChipViewInst[],
     wires: WireView[],
+    pinValues: Record<PinId, LogicValue>,
     pendingPinId: PinId | null,
     previewEnd: Point | null,
   ) => {
@@ -239,7 +254,6 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     ctx.save();
     ctx.setLineDash([]);
     ctx.lineWidth = Math.max(1, 2 * zoom);
-    ctx.strokeStyle = "#9b96d0";
 
     for (const wire of wires) {
       const start = findPinAnchor(chips, wire.fromPin);
@@ -252,6 +266,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       const startScreen = toScreen(canvas, start.x, start.y);
       const endScreen = toScreen(canvas, end.x, end.y);
 
+      ctx.strokeStyle = valueColor(pinValues[wire.fromPin]);
       ctx.beginPath();
       ctx.moveTo(startScreen.x, startScreen.y);
       ctx.lineTo(endScreen.x, endScreen.y);

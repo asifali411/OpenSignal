@@ -79,6 +79,7 @@ const CircuitCanvas = () => {
         canvas,
         chipsRef.current,
         wiresRef.current,
+        pinValuesRef.current,
         pendingPinIdRef.current,
         previewEnd,
       );

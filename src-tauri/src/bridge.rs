@@ -257,86 +257,101 @@ fn disconnect(
 }
 
 fn set_input(
-    simulator: &mut Simulator,
-    scope: Scope,
-    pin_id: PinId,
-    value: LogicValue,
+  simulator: &mut Simulator,
+  scope: Scope,
+  pin_id: PinId,
+  value: LogicValue,
 ) -> Result<Vec<Event>, RejectReason> {
-    ensure_root(scope, "inputs can only be set in the root scope for now")?;
+  ensure_root(scope, "inputs can only be set in the root scope for now")?;
 
-    let pin = simulator
-        .circuit
-        .pins
-        .get(&pin_id)
-        .ok_or(RejectReason::UnknownPin { pin_id })?;
+  let pin = simulator
+    .circuit
+    .pins
+    .get(&pin_id)
+    .ok_or(RejectReason::UnknownPin { pin_id })?;
 
-    let chip_id = pin.chip;
-    let chip = simulator
-        .circuit
-        .chips
-        .get(&chip_id)
-        .ok_or(RejectReason::UnknownChip { chip_id })?;
+  let chip_id = pin.chip;
+  let chip = simulator
+    .circuit
+    .chips
+    .get(&chip_id)
+    .ok_or(RejectReason::UnknownChip { chip_id })?;
 
-    if chip.kind != ChipKind::In1 {
-        return Err(RejectReason::NotSupported {
-            detail: "only input chips can be toggled".to_string(),
-        });
-    }
+  if chip.kind != ChipKind::In1 {
+    return Err(RejectReason::NotSupported {
+      detail: "only input chips can be toggled".to_string(),
+    });
+  }
 
-    if !matches!(pin.dir, PinDir::Out | PinDir::InOut) {
-        return Err(RejectReason::NotSupported {
-            detail: "only driver pins can be toggled".to_string(),
-        });
-    }
+  if !matches!(pin.dir, PinDir::Out | PinDir::InOut) {
+    return Err(RejectReason::NotSupported {
+      detail: "only driver pins can be toggled".to_string(),
+    });
+  }
 
+  let mut events = Vec::new();
+
+  if pin.value != value {
     simulator
-        .circuit
-        .pins
-        .get_mut(&pin_id)
-        .expect("pin was just checked")
-        .value = value.clone();
+      .circuit
+      .pins
+      .get_mut(&pin_id)
+      .expect("pin was just checked")
+      .value = value.clone();
+    events.push(Event::SetPin {
+      scope,
+      pin_id,
+      value,
+    });
+  }
 
-    let mut events = vec![Event::SetPin {
+  let pin_values: HashMap<PinId, LogicValue> = simulator
+    .circuit
+    .pins
+    .iter()
+    .map(|(id, pin)| (*id, pin.value.clone()))
+    .collect();
+
+  let net_ids: Vec<NetId> = simulator
+    .circuit
+    .nets
+    .values()
+    .filter(|net| net.members.contains(&pin_id))
+    .map(|net| net.id)
+    .collect();
+
+  for net_id in net_ids {
+    let Some(net) = simulator.circuit.nets.get_mut(&net_id) else {
+      continue;
+    };
+    let previous_value = net.value.clone();
+    let net_value = net.resolve(&pin_values);
+
+    if net_value != previous_value {
+      events.push(Event::SetNet {
         scope,
-        pin_id,
-        value,
-    }];
-
-    let pin_values: HashMap<PinId, LogicValue> = simulator
-        .circuit
-        .pins
-        .iter()
-        .map(|(id, pin)| (*id, pin.value.clone()))
-        .collect();
-
-    let net_ids: Vec<NetId> = simulator
-        .circuit
-        .nets
-        .values()
-        .filter(|net| net.members.contains(&pin_id))
-        .map(|net| net.id)
-        .collect();
-
-    for net_id in net_ids {
-        let Some(net) = simulator.circuit.nets.get_mut(&net_id) else {
-            continue;
-        };
-        let net_value = net.resolve(&pin_values);
-
-        for input_pin in net.input_pins.clone() {
-            if let Some(pin) = simulator.circuit.pins.get_mut(&input_pin) {
-                pin.value = net_value.clone();
-            }
-        }
-
-        events.push(Event::SetNet {
-            scope,
-            net_id,
-            value: net_value,
-        });
+        net_id,
+        value: net_value.clone(),
+      });
     }
 
-    Ok(events)
+    for input_pin in net.input_pins.clone() {
+      let Some(pin) = simulator.circuit.pins.get_mut(&input_pin) else {
+        continue;
+      };
+
+      if pin.value != net_value {
+        pin.value = net_value.clone();
+        events.push(Event::SetPin {
+          scope,
+          pin_id: input_pin,
+          value: net_value.clone(),
+        });
+      }
+    }
+  }
+
+  Ok(events)
 }
 
 fn map_command_result(seq: u64, result: Result<Vec<Event>, RejectReason>) -> Vec<Event> {
@@ -692,105 +707,110 @@ mod tests {
     assert!(simulator.circuit.nets.is_empty());
   }
 
-    #[test]
-    fn set_input_updates_pin_and_connected_net() {
-        let mut subscriptions = SubscriptionManager::new();
-        let mut simulator = Simulator::new();
-        let source_pins = setup_chip(&mut simulator, ChipKind::In1);
-        let sink_pins = setup_chip(&mut simulator, ChipKind::Not);
-        let wire_id = WireId(Uuid::new_v4());
+  #[test]
+  fn set_input_updates_pin_and_connected_net() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let source_pins = setup_chip(&mut simulator, ChipKind::In1);
+    let sink_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let wire_id = WireId(Uuid::new_v4());
 
-        handle_batch(
-            &CommandBatch::new(
-                1,
-                0,
-                vec![Command::Connect {
-                    scope: Scope::Root,
-                    wire_id,
-                    from_pin: source_pins[0],
-                    to_pin: sink_pins[0],
-                }],
-            ),
-            &mut subscriptions,
-            &mut simulator,
-        );
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::Connect {
+          scope: Scope::Root,
+          wire_id,
+          from_pin: source_pins[0],
+          to_pin: sink_pins[0],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
 
-        let net_id = *simulator.circuit.nets.keys().next().unwrap();
-        let events = handle_batch(
-            &CommandBatch::new(
-                2,
-                1,
-                vec![Command::SetInput {
-                    scope: Scope::Root,
-                    pin_id: source_pins[0],
-                    value: LogicValue::Bit(true),
-                }],
-            ),
-            &mut subscriptions,
-            &mut simulator,
-        );
+    let net_id = *simulator.circuit.nets.keys().next().unwrap();
+    let events = handle_batch(
+      &CommandBatch::new(
+        2,
+        1,
+        vec![Command::SetInput {
+          scope: Scope::Root,
+          pin_id: source_pins[0],
+          value: LogicValue::Bit(true),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
 
-        assert_eq!(
-            events.events,
-            vec![
-                Event::SetPin {
-                    scope: Scope::Root,
-                    pin_id: source_pins[0],
-                    value: LogicValue::Bit(true),
-                },
-                Event::SetNet {
-                    scope: Scope::Root,
-                    net_id,
-                    value: LogicValue::Bit(true),
-                },
-                Event::Ack,
-            ]
-        );
-        assert_eq!(
-            simulator.circuit.pins[&source_pins[0]].value,
-            LogicValue::Bit(true)
-        );
-        assert_eq!(
-            simulator.circuit.pins[&sink_pins[0]].value,
-            LogicValue::Bit(true)
-        );
-    }
+    assert_eq!(
+      events.events,
+      vec![
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: source_pins[0],
+          value: LogicValue::Bit(true),
+        },
+        Event::SetNet {
+          scope: Scope::Root,
+          net_id,
+          value: LogicValue::Bit(true),
+        },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: sink_pins[0],
+          value: LogicValue::Bit(true),
+        },
+        Event::Ack,
+      ]
+    );
+    assert_eq!(
+      simulator.circuit.pins[&source_pins[0]].value,
+      LogicValue::Bit(true)
+    );
+    assert_eq!(
+      simulator.circuit.pins[&sink_pins[0]].value,
+      LogicValue::Bit(true)
+    );
+  }
 
-    #[test]
-    fn set_input_rejects_non_input_chips() {
-        let mut subscriptions = SubscriptionManager::new();
-        let mut simulator = Simulator::new();
-        let not_pins = setup_chip(&mut simulator, ChipKind::Not);
+  #[test]
+  fn set_input_rejects_non_input_chips() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let not_pins = setup_chip(&mut simulator, ChipKind::Not);
 
-        let events = handle_batch(
-            &CommandBatch::new(
-                1,
-                0,
-                vec![Command::SetInput {
-                    scope: Scope::Root,
-                    pin_id: not_pins[1],
-                    value: LogicValue::Bit(true),
-                }],
-            ),
-            &mut subscriptions,
-            &mut simulator,
-        );
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::SetInput {
+          scope: Scope::Root,
+          pin_id: not_pins[1],
+          value: LogicValue::Bit(true),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
 
-        assert!(matches!(
-            events.events.first(),
-            Some(Event::Rejected {
-                reason: RejectReason::NotSupported { .. },
-                ..
-            })
-        ));
-        assert_eq!(
-            simulator.circuit.pins[&not_pins[1]].value,
-            LogicValue::Unknown
-        );
-    }
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::NotSupported { .. },
+        ..
+      })
+    ));
+    assert_eq!(
+      simulator.circuit.pins[&not_pins[1]].value,
+      LogicValue::Unknown
+    );
+  }
 
-    #[test]
-    fn multiple_wires_share_a_net_and_split_on_disconnect() {
+  #[test]
+  fn multiple_wires_share_a_net_and_split_on_disconnect() {
     let mut subscriptions = SubscriptionManager::new();
     let mut simulator = Simulator::new();
     let source_pins = setup_chip(&mut simulator, ChipKind::Not);
