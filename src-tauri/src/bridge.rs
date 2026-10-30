@@ -3,11 +3,18 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::{
-  protocol::{Command, CommandBatch, Event, EventBatch, RejectReason, Scope, PROTOCOL_VERSION},
+  protocol::{
+    Command, CommandBatch, Event, EventBatch, PinSpec, RejectReason, Scope, PROTOCOL_VERSION,
+  },
   sim::{
-    components::chip::Chip,
-    primitives::{chip_kind::ChipKind, id::ChipInstId},
+    components::{chip::Chip, pin::Pin, wire::Wire},
+    primitives::{
+      chip_kind::ChipKind,
+      id::{ChipInstId, NetId, PinId, WireId},
+      pin_kind::PinDir,
+    },
     simulator::Simulator,
+    validation::ValidationError,
   },
   subscription::{SubscriptionManager, SubscriptionSnapshot},
 };
@@ -72,7 +79,15 @@ fn apply_command(
       scope,
       chip_id,
       kind,
-    } => add_chip(simulator, *scope, *chip_id, kind.clone()),
+      pins,
+    } => add_chip(simulator, *scope, *chip_id, kind.clone(), pins),
+    Command::Connect {
+      scope,
+      wire_id,
+      from_pin,
+      to_pin,
+    } => connect(simulator, *scope, *wire_id, *from_pin, *to_pin),
+    Command::Disconnect { scope, wire_id } => disconnect(simulator, *scope, *wire_id),
     Command::OpenScope { scope } => {
       subscriptions.open(*scope);
       Ok(vec![Event::ScopeOpened { scope: *scope }])
@@ -85,21 +100,39 @@ fn apply_command(
   }
 }
 
+fn ensure_root(scope: Scope, detail: &str) -> Result<(), RejectReason> {
+  if matches!(scope, Scope::Root) {
+    Ok(())
+  } else {
+    Err(RejectReason::NotSupported {
+      detail: detail.to_string(),
+    })
+  }
+}
+
 fn add_chip(
   simulator: &mut Simulator,
   scope: Scope,
   chip_id: ChipInstId,
   kind: ChipKind,
+  pins: &[PinSpec],
 ) -> Result<Vec<Event>, RejectReason> {
-  if !matches!(scope, Scope::Root) {
-    return Err(RejectReason::NotSupported {
-      detail: "chips can only be added to the root scope for now".to_string(),
-    });
-  }
+  ensure_root(scope, "chips can only be added to the root scope for now")?;
 
-  if matches!(kind, ChipKind::Custom(_)) {
+  let Some(expected_dirs) = kind.pin_dirs() else {
     return Err(RejectReason::NotSupported {
       detail: "custom chips are not supported yet".to_string(),
+    });
+  };
+
+  if pins.len() != expected_dirs.len()
+    || pins
+      .iter()
+      .zip(expected_dirs.iter())
+      .any(|(pin, dir)| pin.dir != *dir)
+  {
+    return Err(RejectReason::NotSupported {
+      detail: "pin layout does not match the chip kind".to_string(),
     });
   }
 
@@ -107,13 +140,114 @@ fn add_chip(
     return Err(RejectReason::DuplicateChip { chip_id });
   }
 
+  if pins
+    .iter()
+    .any(|pin| simulator.circuit.pins.contains_key(&pin.id))
+  {
+    return Err(RejectReason::NotSupported {
+      detail: "a pin with this ID already exists".to_string(),
+    });
+  }
+
   simulator.circuit.add_chip(Chip::new(chip_id, kind.clone()));
+  for pin in pins {
+    simulator
+      .circuit
+      .add_pin(Pin::new(pin.id, pin.dir.clone(), chip_id));
+  }
 
   Ok(vec![Event::ChipAdded {
     scope,
     chip_id,
     kind,
   }])
+}
+
+fn connect(
+  simulator: &mut Simulator,
+  scope: Scope,
+  wire_id: WireId,
+  from_pin: PinId,
+  to_pin: PinId,
+) -> Result<Vec<Event>, RejectReason> {
+  ensure_root(scope, "wires can only be added to the root scope for now")?;
+
+  if simulator.circuit.wires.contains_key(&wire_id) {
+    return Err(RejectReason::DuplicateWire { wire_id });
+  }
+
+  let from = simulator
+    .circuit
+    .pins
+    .get(&from_pin)
+    .ok_or(RejectReason::UnknownPin { pin_id: from_pin })?;
+  let to = simulator
+    .circuit
+    .pins
+    .get(&to_pin)
+    .ok_or(RejectReason::UnknownPin { pin_id: to_pin })?;
+
+  let net_id = NetId(uuid::Uuid::new_v4());
+
+  if !matches!(from.dir, PinDir::Out | PinDir::InOut) {
+    return Err(RejectReason::validation(vec![
+      ValidationError::DirectionMismatch {
+        net: net_id,
+        pin: from_pin,
+      },
+    ]));
+  }
+
+  if !matches!(to.dir, PinDir::In | PinDir::InOut) {
+    return Err(RejectReason::validation(vec![
+      ValidationError::DirectionMismatch {
+        net: net_id,
+        pin: to_pin,
+      },
+    ]));
+  }
+
+  if from.width != to.width {
+    return Err(RejectReason::validation(vec![
+      ValidationError::WidthMismatch {
+        net: net_id,
+        pin: to_pin,
+        expected: from.width,
+        found: to.width,
+      },
+    ]));
+  }
+
+  simulator
+    .circuit
+    .add_wire(Wire::new(wire_id, from_pin, to_pin));
+  simulator.circuit.rebuild_nets();
+
+  Ok(vec![Event::WireAdded {
+    scope,
+    wire_id,
+    from_pin,
+    to_pin,
+  }])
+}
+
+fn disconnect(
+  simulator: &mut Simulator,
+  scope: Scope,
+  wire_id: WireId,
+) -> Result<Vec<Event>, RejectReason> {
+  ensure_root(
+    scope,
+    "wires can only be removed from the root scope for now",
+  )?;
+
+  if simulator.circuit.wires.remove(&wire_id).is_none() {
+    return Err(RejectReason::UnknownWire { wire_id });
+  }
+
+  simulator.circuit.rebuild_nets();
+
+  Ok(vec![Event::WireRemoved { scope, wire_id }])
 }
 
 fn map_command_result(seq: u64, result: Result<Vec<Event>, RejectReason>) -> Vec<Event> {
@@ -181,6 +315,34 @@ mod tests {
     }
   }
 
+  fn pin_specs(kind: &ChipKind) -> Vec<PinSpec> {
+    kind
+      .pin_dirs()
+      .unwrap()
+      .into_iter()
+      .map(|dir| PinSpec {
+        id: PinId(Uuid::new_v4()),
+        dir,
+      })
+      .collect()
+  }
+
+  fn add_chip_command(chip_id: ChipInstId, kind: ChipKind) -> Command {
+    Command::AddChip {
+      scope: Scope::Root,
+      chip_id,
+      kind: kind.clone(),
+      pins: pin_specs(&kind),
+    }
+  }
+
+  fn setup_chip(simulator: &mut Simulator, kind: ChipKind) -> Vec<PinId> {
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let specs = pin_specs(&kind);
+    add_chip(simulator, Scope::Root, chip_id, kind, &specs).unwrap();
+    specs.into_iter().map(|pin| pin.id).collect()
+  }
+
   #[test]
   fn compatible_batch_is_acknowledged() {
     let mut subscriptions = SubscriptionManager::new();
@@ -215,15 +377,12 @@ mod tests {
     let mut subscriptions = SubscriptionManager::new();
     let mut simulator = Simulator::new();
     let chip_id = ChipInstId(Uuid::new_v4());
-    let batch = CommandBatch::new(
-      1,
-      0,
-      vec![Command::AddChip {
-        scope: Scope::Root,
-        chip_id,
-        kind: ChipKind::Nand,
-      }],
-    );
+    let command = add_chip_command(chip_id, ChipKind::Nand);
+    let pin_count = match &command {
+      Command::AddChip { pins, .. } => pins.len(),
+      _ => 0,
+    };
+    let batch = CommandBatch::new(1, 0, vec![command]);
 
     let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
 
@@ -239,6 +398,7 @@ mod tests {
       ]
     );
     assert_eq!(simulator.circuit.chips[&chip_id].kind, ChipKind::Nand);
+    assert_eq!(simulator.circuit.pins.len(), pin_count);
   }
 
   #[test]
@@ -246,11 +406,7 @@ mod tests {
     let mut subscriptions = SubscriptionManager::new();
     let mut simulator = Simulator::new();
     let chip_id = ChipInstId(Uuid::new_v4());
-    let command = Command::AddChip {
-      scope: Scope::Root,
-      chip_id,
-      kind: ChipKind::And,
-    };
+    let command = add_chip_command(chip_id, ChipKind::And);
 
     handle_batch(
       &CommandBatch::new(1, 0, vec![command.clone()]),
@@ -286,6 +442,7 @@ mod tests {
         scope: chip_scope(),
         chip_id: ChipInstId(Uuid::new_v4()),
         kind: ChipKind::Or,
+        pins: pin_specs(&ChipKind::Or),
       }],
     );
 
@@ -298,6 +455,228 @@ mod tests {
         ..
       })
     ));
+  }
+
+  #[test]
+  fn connect_wire_between_output_and_input() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let source_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let sink_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let wire_id = WireId(Uuid::new_v4());
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::Connect {
+        scope: Scope::Root,
+        wire_id,
+        from_pin: source_pins[1],
+        to_pin: sink_pins[0],
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::WireAdded {
+          scope: Scope::Root,
+          wire_id,
+          from_pin: source_pins[1],
+          to_pin: sink_pins[0],
+        },
+        Event::Ack,
+      ]
+    );
+    assert!(simulator.circuit.wires.contains_key(&wire_id));
+    assert!(simulator.circuit.nets.values().any(|net| {
+      net.output_pins.contains(&source_pins[1]) && net.input_pins.contains(&sink_pins[0])
+    }));
+  }
+
+  #[test]
+  fn connect_rejects_input_to_output_direction() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let source_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let sink_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::Connect {
+        scope: Scope::Root,
+        wire_id: WireId(Uuid::new_v4()),
+        from_pin: source_pins[0],
+        to_pin: sink_pins[1],
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::Validation { .. },
+        ..
+      })
+    ));
+    assert!(simulator.circuit.wires.is_empty());
+  }
+
+  #[test]
+  fn connect_rejects_width_mismatch() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let source_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let sink_pins = setup_chip(&mut simulator, ChipKind::Not);
+    simulator.circuit.pins.get_mut(&sink_pins[0]).unwrap().width = 4;
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::Connect {
+        scope: Scope::Root,
+        wire_id: WireId(Uuid::new_v4()),
+        from_pin: source_pins[1],
+        to_pin: sink_pins[0],
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::Validation { errors },
+        ..
+      }) if matches!(errors.as_slice(), [ValidationError::WidthMismatch { .. }])
+    ));
+    assert!(simulator.circuit.wires.is_empty());
+  }
+
+  #[test]
+  fn disconnect_removes_wire_and_updates_nets() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let source_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let sink_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let wire_id = WireId(Uuid::new_v4());
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::Connect {
+          scope: Scope::Root,
+          wire_id,
+          from_pin: source_pins[1],
+          to_pin: sink_pins[0],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+    let events = handle_batch(
+      &CommandBatch::new(
+        2,
+        1,
+        vec![Command::Disconnect {
+          scope: Scope::Root,
+          wire_id,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::WireRemoved {
+          scope: Scope::Root,
+          wire_id,
+        },
+        Event::Ack,
+      ]
+    );
+    assert!(simulator.circuit.wires.is_empty());
+    assert!(simulator.circuit.nets.is_empty());
+  }
+
+  #[test]
+  fn multiple_wires_share_a_net_and_split_on_disconnect() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let source_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let sink_a_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let sink_b_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let first_wire = WireId(Uuid::new_v4());
+    let second_wire = WireId(Uuid::new_v4());
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: first_wire,
+            from_pin: source_pins[1],
+            to_pin: sink_a_pins[0],
+          },
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: second_wire,
+            from_pin: source_pins[1],
+            to_pin: sink_b_pins[0],
+          },
+        ],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(simulator.circuit.nets.len(), 1);
+    assert!(simulator
+      .circuit
+      .nets
+      .values()
+      .any(|net| net.input_pins.len() == 2));
+
+    handle_batch(
+      &CommandBatch::new(
+        2,
+        2,
+        vec![Command::Disconnect {
+          scope: Scope::Root,
+          wire_id: first_wire,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(simulator.circuit.nets.len(), 1);
+    assert!(simulator
+      .circuit
+      .nets
+      .values()
+      .any(|net| net.input_pins.len() == 1));
+
+    handle_batch(
+      &CommandBatch::new(
+        3,
+        3,
+        vec![Command::Disconnect {
+          scope: Scope::Root,
+          wire_id: second_wire,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(simulator.circuit.nets.is_empty());
   }
 
   #[test]

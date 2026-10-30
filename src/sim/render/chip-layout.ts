@@ -1,4 +1,6 @@
-import type { ChipKind } from "@/types/protocol";
+import type { ChipKind, PinId } from "@/types/protocol";
+import type { ChipViewInst, ViewPin } from "@/types/view";
+import type { Point } from "@/types/world";
 
 type ChipLayout = {
   label: string;
@@ -36,4 +38,55 @@ const chipLayout = (kind: ChipKind): ChipLayout => {
   return FALLBACK_LAYOUT;
 };
 
-export { chipLayout, type ChipLayout };
+const pinAnchor = (chip: ChipViewInst, pin: ViewPin): Point => {
+  const layout = chipLayout(chip.kind);
+  const left = chip.x - layout.width / 2;
+  const top = chip.y - layout.height / 2;
+  const isOutput = pin.dir === "Out" || pin.dir === "InOut";
+  const group = chip.pins.filter((candidate) =>
+    isOutput
+      ? candidate.dir === "Out" || candidate.dir === "InOut"
+      : candidate.dir === "In",
+  );
+  const index = group.findIndex((candidate) => candidate.id === pin.id);
+
+  return {
+    x: isOutput ? left + layout.width : left,
+    y: top + (layout.height * (index + 1)) / (group.length + 1),
+  };
+};
+
+const findPinById = (
+  chips: ChipViewInst[],
+  pinId: PinId,
+): { chip: ChipViewInst; pin: ViewPin } | null => {
+  for (const chip of chips) {
+    const pin = chip.pins.find((candidate) => candidate.id === pinId);
+
+    if (pin) {
+      return { chip, pin };
+    }
+  }
+
+  return null;
+};
+
+const findPinAnchor = (chips: ChipViewInst[], pinId: PinId): Point | null => {
+  for (const chip of chips) {
+    const pin = chip.pins.find((candidate) => candidate.id === pinId);
+
+    if (pin) {
+      return pinAnchor(chip, pin);
+    }
+  }
+
+  return null;
+};
+
+export {
+  chipLayout,
+  pinAnchor,
+  findPinById,
+  findPinAnchor,
+  type ChipLayout,
+};

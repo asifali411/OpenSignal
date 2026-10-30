@@ -1,10 +1,22 @@
-import type { ChipInstId, ChipKind } from "./protocol";
+import type { ChipInstId, ChipKind, PinDir, PinId, WireId } from "./protocol";
+
+type ViewPin = {
+  id: PinId;
+  dir: PinDir;
+};
 
 type ChipViewInst = {
   id: ChipInstId;
   kind: ChipKind;
   x: number;
   y: number;
+  pins: ViewPin[];
 };
 
-export { type ChipViewInst };
+type WireView = {
+  id: WireId;
+  fromPin: PinId;
+  toPin: PinId;
+};
+
+export { type ViewPin, type ChipViewInst, type WireView };

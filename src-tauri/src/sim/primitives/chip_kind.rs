@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::sim::primitives::pin_kind::PinDir;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChipKind {
@@ -13,4 +15,24 @@ pub enum ChipKind {
   Xor,
   Xnor,
   Custom(String),
+}
+
+impl ChipKind {
+  pub fn pin_dirs(&self) -> Option<Vec<PinDir>> {
+    let dirs = match self {
+      ChipKind::In1 => vec![PinDir::Out],
+      ChipKind::Out1 => vec![PinDir::In],
+      ChipKind::Nand
+      | ChipKind::And
+      | ChipKind::Or
+      | ChipKind::Nor
+      | ChipKind::Xor
+      | ChipKind::Xnor => {
+        vec![PinDir::In, PinDir::In, PinDir::Out]
+      }
+      ChipKind::Not => vec![PinDir::In, PinDir::Out],
+      ChipKind::Custom(_) => return None,
+    };
+    Some(dirs)
+  }
 }

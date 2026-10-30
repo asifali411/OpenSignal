@@ -7,16 +7,27 @@ import { useConfig } from "@/site/providers/ConfigProvider";
 import { useCanvas } from "@/sim/render/canvas";
 import { useMovement } from "@/sim/actions/movement";
 import { useChips } from "@/sim/render/chips";
+import { useWorld } from "@/sim/render/world";
+import { findPinAt, findWireAt } from "@/sim/render/hit-test";
 
 const CircuitCanvas = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { addToast } = useToast();
   const { config } = useConfig();
-  const { clearCanvas, drawBackground, drawChips } = useCanvas();
+  const { clearCanvas, drawBackground, drawChips, drawWires } = useCanvas();
   const { updateMovement } = useMovement();
-  const { chips } = useChips();
+  const { world, toWorld } = useWorld();
+  const { chips, wires, pendingPinId, connectPin, disconnectWire } = useChips();
   const chipsRef = useRef(chips);
+  const wiresRef = useRef(wires);
+  const pendingPinIdRef = useRef(pendingPinId);
+  const connectPinRef = useRef(connectPin);
+  const disconnectWireRef = useRef(disconnectWire);
   chipsRef.current = chips;
+  wiresRef.current = wires;
+  pendingPinIdRef.current = pendingPinId;
+  connectPinRef.current = connectPin;
+  disconnectWireRef.current = disconnectWire;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -45,14 +56,58 @@ const CircuitCanvas = () => {
     };
 
     const resetCanvas = () => {
+      const previewEnd = pendingPinIdRef.current
+        ? toWorld(canvas, mouse.position.x, mouse.position.y)
+        : null;
+
       clearCanvas(ctx, canvas.width, canvas.height);
       drawBackground(ctx, canvas, config.pref.grid);
+      drawWires(
+        ctx,
+        canvas,
+        chipsRef.current,
+        wiresRef.current,
+        pendingPinIdRef.current,
+        previewEnd,
+      );
       drawChips(ctx, canvas, chipsRef.current);
+    };
+
+    const handleCanvasClick = (event: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const moved = Math.hypot(x - mouse.drag.startX, y - mouse.drag.startY);
+
+      if (moved > 5) {
+        return;
+      }
+
+      const point = toWorld(canvas, x, y);
+      const zoom = world.camera.zoom;
+      const pinHit = findPinAt(chipsRef.current, point, 10 / zoom);
+
+      if (pinHit) {
+        void connectPinRef.current(pinHit.pin.id);
+        return;
+      }
+
+      const wireHit = findWireAt(
+        chipsRef.current,
+        wiresRef.current,
+        point,
+        6 / zoom,
+      );
+
+      if (wireHit) {
+        void disconnectWireRef.current(wireHit.id);
+      }
     };
 
     resizeCanvas();
 
     window.addEventListener("resize", resizeCanvas);
+    canvas.addEventListener("click", handleCanvasClick);
     mouse.start(canvas);
     keyboard.start();
 
@@ -68,6 +123,7 @@ const CircuitCanvas = () => {
 
     return () => {
       window.removeEventListener("resize", resizeCanvas);
+      canvas.removeEventListener("click", handleCanvasClick);
       mouse.stop();
       keyboard.stop();
       cancelAnimationFrame(id);

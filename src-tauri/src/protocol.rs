@@ -4,6 +4,7 @@ use crate::sim::{
   primitives::{
     chip_kind::ChipKind,
     id::{ChipDefId, ChipInstId, NetId, PinId, WireId},
+    pin_kind::PinDir,
     value::LogicValue,
   },
   validation::ValidationError,
@@ -22,6 +23,13 @@ pub enum Scope {
   Chip { def_id: ChipDefId },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinSpec {
+  pub id: PinId,
+  pub dir: PinDir,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
   tag = "type",
@@ -33,6 +41,7 @@ pub enum Command {
     scope: Scope,
     chip_id: ChipInstId,
     kind: ChipKind,
+    pins: Vec<PinSpec>,
   },
   RemoveChip {
     scope: Scope,
@@ -94,6 +103,10 @@ pub enum Event {
     from_pin: PinId,
     to_pin: PinId,
   },
+  WireRemoved {
+    scope: Scope,
+    wire_id: WireId,
+  },
   WireRejected {
     wire_id: WireId,
     reason: RejectReason,
@@ -130,6 +143,7 @@ impl Event {
       Event::ChipAdded { scope, .. }
       | Event::ChipRemoved { scope, .. }
       | Event::WireAdded { scope, .. }
+      | Event::WireRemoved { scope, .. }
       | Event::SetPin { scope, .. }
       | Event::SetNet { scope, .. }
       | Event::ScopeOpened { scope }
@@ -302,6 +316,20 @@ mod tests {
           scope: Scope::Root,
           chip_id,
           kind: ChipKind::Nand,
+          pins: vec![
+            PinSpec {
+              id: pin_id(),
+              dir: PinDir::In,
+            },
+            PinSpec {
+              id: pin_id(),
+              dir: PinDir::In,
+            },
+            PinSpec {
+              id: pin_id(),
+              dir: PinDir::Out,
+            },
+          ],
         },
         Command::Connect {
           scope: Scope::Root,

@@ -1,0 +1,85 @@
+import type { ChipViewInst, ViewPin, WireView } from "@/types/view";
+import type { Point } from "@/types/world";
+import { findPinAnchor, pinAnchor } from "./chip-layout";
+
+type PinHit = {
+  chip: ChipViewInst;
+  pin: ViewPin;
+};
+
+const distance = (a: Point, b: Point) =>
+  Math.hypot(a.x - b.x, a.y - b.y);
+
+const distanceToSegment = (point: Point, start: Point, end: Point) => {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+
+  if (lengthSquared === 0) {
+    return distance(point, start);
+  }
+
+  const t = Math.max(
+    0,
+    Math.min(
+      1,
+      ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared,
+    ),
+  );
+  const projection = { x: start.x + t * dx, y: start.y + t * dy };
+
+  return distance(point, projection);
+};
+
+const findPinAt = (
+  chips: ChipViewInst[],
+  point: Point,
+  radius: number,
+): PinHit | null => {
+  let closest: PinHit | null = null;
+  let closestDistance = radius;
+
+  for (const chip of chips) {
+    for (const pin of chip.pins) {
+      const anchor = pinAnchor(chip, pin);
+      const pinDistance = distance(point, anchor);
+
+      if (pinDistance <= closestDistance) {
+        closest = { chip, pin };
+        closestDistance = pinDistance;
+      }
+    }
+  }
+
+  return closest;
+};
+
+const findWireAt = (
+  chips: ChipViewInst[],
+  wires: WireView[],
+  point: Point,
+  radius: number,
+): WireView | null => {
+  let closest: WireView | null = null;
+  let closestDistance = radius;
+
+  for (const wire of wires) {
+    const start = findPinAnchor(chips, wire.fromPin);
+    const end = findPinAnchor(chips, wire.toPin);
+
+    if (!start || !end) {
+      continue;
+    }
+
+    const wireDistance = distanceToSegment(point, start, end);
+
+    if (wireDistance <= closestDistance) {
+      closest = wire;
+      closestDistance = wireDistance;
+    }
+  }
+
+  return closest;
+};
+
+export { findPinAt, findWireAt };

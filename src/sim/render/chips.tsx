@@ -6,15 +6,27 @@ import {
   useMemo,
   useState,
 } from "react";
-import type { ChipKind, RejectReason, Scope } from "@/types/protocol";
-import type { ChipViewInst } from "@/types/view";
+import type {
+  ChipKind,
+  PinDir,
+  PinId,
+  RejectReason,
+  Scope,
+  WireId,
+} from "@/types/protocol";
+import type { ChipViewInst, ViewPin, WireView } from "@/types/view";
 import { useToast } from "@/site/providers/ToastProvider";
 import { submitCommands } from "../bridge";
+import { chipLayout, findPinById } from "./chip-layout";
 import { useWorld } from "./world";
 
 interface ChipsContextValue {
   chips: ChipViewInst[];
+  wires: WireView[];
+  pendingPinId: PinId | null;
   placeChip: (kind: ChipKind) => Promise<void>;
+  connectPin: (pinId: PinId) => Promise<void>;
+  disconnectWire: (wireId: WireId) => Promise<void>;
 }
 
 const ChipsContext = createContext<ChipsContextValue | null>(null);
@@ -26,32 +38,65 @@ const ROOT_SCOPE: Scope = { type: "root" };
 const snapToGrid = (value: number) =>
   Math.round(value / GRID_SIZE) * GRID_SIZE;
 
+const buildPins = (kind: ChipKind): ViewPin[] => {
+  const layout = chipLayout(kind);
+  const inputs: ViewPin[] = Array.from({ length: layout.inputs }, () => ({
+    id: crypto.randomUUID(),
+    dir: "In" as PinDir,
+  }));
+  const outputs: ViewPin[] = Array.from({ length: layout.outputs }, () => ({
+    id: crypto.randomUUID(),
+    dir: "Out" as PinDir,
+  }));
+
+  return [...inputs, ...outputs];
+};
+
 const describeRejection = (reason: RejectReason): string => {
   switch (reason.type) {
     case "duplicate_chip":
       return "A chip with this ID already exists";
+    case "duplicate_wire":
+      return "A wire with this ID already exists";
+    case "unknown_pin":
+      return "That pin no longer exists";
+    case "unknown_wire":
+      return "That wire no longer exists";
     case "not_supported":
       return reason.detail;
+    case "validation":
+      return "That connection is not valid";
     default:
-      return `Could not place chip (${reason.type.split("_").join(" ")})`;
+      return `Could not update the circuit (${reason.type
+        .split("_")
+        .join(" ")})`;
   }
 };
 
 const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const [chips, setChips] = useState<ChipViewInst[]>([]);
+  const [wires, setWires] = useState<WireView[]>([]);
+  const [pendingPinId, setPendingPinId] = useState<PinId | null>(null);
   const { world } = useWorld();
   const { addToast } = useToast();
 
   const placeChip = useCallback(
     async (kind: ChipKind) => {
       const chipId = crypto.randomUUID();
+      const pins = buildPins(kind);
       const stagger = (chips.length % 5) * PLACEMENT_STAGGER;
       const x = snapToGrid(world.camera.x + stagger);
       const y = snapToGrid(world.camera.y + stagger);
 
       try {
         const batch = await submitCommands([
-          { type: "add_chip", scope: ROOT_SCOPE, chipId, kind },
+          {
+            type: "add_chip",
+            scope: ROOT_SCOPE,
+            chipId,
+            kind,
+            pins: pins.map((pin) => ({ id: pin.id, dir: pin.dir })),
+          },
         ]);
 
         const rejected = batch.events.find(
@@ -72,7 +117,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           return;
         }
 
-        setChips((prev) => [...prev, { id: chipId, kind, x, y }]);
+        setChips((prev) => [...prev, { id: chipId, kind, x, y, pins }]);
       } catch (error) {
         console.error("Failed to place chip:", error);
         addToast("Failed to place chip", { variant: "error" });
@@ -81,12 +126,131 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     [addToast, chips.length, world],
   );
 
+  const connectPin = useCallback(
+    async (pinId: PinId) => {
+      if (!pendingPinId) {
+        setPendingPinId(pinId);
+        return;
+      }
+
+      if (pendingPinId === pinId) {
+        setPendingPinId(null);
+        return;
+      }
+
+      const pending = findPinById(chips, pendingPinId);
+      const target = findPinById(chips, pinId);
+
+      if (!pending || !target) {
+        setPendingPinId(null);
+        return;
+      }
+
+      const pendingIsOutput =
+        pending.pin.dir === "Out" || pending.pin.dir === "InOut";
+      const targetIsOutput =
+        target.pin.dir === "Out" || target.pin.dir === "InOut";
+
+      if (pendingIsOutput === targetIsOutput) {
+        addToast("Connect an output pin to an input pin", {
+          variant: "error",
+        });
+        setPendingPinId(null);
+        return;
+      }
+
+      const fromPin = pendingIsOutput ? pending.pin : target.pin;
+      const toPin = pendingIsOutput ? target.pin : pending.pin;
+      const wireId = crypto.randomUUID();
+
+      try {
+        const batch = await submitCommands([
+          {
+            type: "connect",
+            scope: ROOT_SCOPE,
+            wireId,
+            fromPin: fromPin.id,
+            toPin: toPin.id,
+          },
+        ]);
+
+        const rejected = batch.events.find(
+          (event) => event.type === "rejected",
+        );
+
+        if (rejected && rejected.type === "rejected") {
+          addToast(describeRejection(rejected.reason), { variant: "error" });
+          return;
+        }
+
+        const added = batch.events.find(
+          (event) => event.type === "wire_added" && event.wireId === wireId,
+        );
+
+        if (!added || added.type !== "wire_added") {
+          addToast("Wire connection was not confirmed", { variant: "error" });
+          return;
+        }
+
+        setWires((prev) => [
+          ...prev,
+          { id: wireId, fromPin: fromPin.id, toPin: toPin.id },
+        ]);
+      } catch (error) {
+        console.error("Failed to connect pins:", error);
+        addToast("Failed to connect pins", { variant: "error" });
+      } finally {
+        setPendingPinId(null);
+      }
+    },
+    [addToast, chips, pendingPinId],
+  );
+
+  const disconnectWire = useCallback(
+    async (wireId: WireId) => {
+      try {
+        const batch = await submitCommands([
+          { type: "disconnect", scope: ROOT_SCOPE, wireId },
+        ]);
+
+        const rejected = batch.events.find(
+          (event) => event.type === "rejected",
+        );
+
+        if (rejected && rejected.type === "rejected") {
+          addToast(describeRejection(rejected.reason), { variant: "error" });
+          return;
+        }
+
+        const removed = batch.events.find(
+          (event) => event.type === "wire_removed" && event.wireId === wireId,
+        );
+
+        if (!removed || removed.type !== "wire_removed") {
+          addToast("Wire removal was not confirmed", { variant: "error" });
+          return;
+        }
+
+        setWires((prev) => prev.filter((wire) => wire.id !== wireId));
+        setPendingPinId(null);
+      } catch (error) {
+        console.error("Failed to remove wire:", error);
+        addToast("Failed to remove wire", { variant: "error" });
+      }
+    },
+    [addToast],
+  );
+
   const value = useMemo<ChipsContextValue>(
     () => ({
       chips,
+      wires,
+      pendingPinId,
       placeChip,
+      connectPin,
+      disconnectWire,
     }),
-    [chips, placeChip],
+    [chips, wires, pendingPinId, placeChip, connectPin, disconnectWire],
   );
 
   return (

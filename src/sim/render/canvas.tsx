@@ -1,7 +1,9 @@
 import { createContext, ReactNode, useContext, useMemo } from "react";
 import type { Grid } from "../../types/canvas";
-import type { ChipViewInst } from "../../types/view";
-import { chipLayout } from "./chip-layout";
+import type { PinId } from "../../types/protocol";
+import type { ChipViewInst, WireView } from "../../types/view";
+import type { Point } from "../../types/world";
+import { chipLayout, findPinAnchor, pinAnchor } from "./chip-layout";
 import { useWorld } from "./world";
 
 interface CanvasContextValue {
@@ -19,6 +21,14 @@ interface CanvasContextValue {
     ctx: CanvasRenderingContext2D,
     canvas: HTMLCanvasElement,
     chips: ChipViewInst[],
+  ) => void;
+  drawWires: (
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    chips: ChipViewInst[],
+    wires: WireView[],
+    pendingPinId: PinId | null,
+    previewEnd: Point | null,
   ) => void;
 }
 
@@ -196,16 +206,63 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
 
       const pinRadius = Math.max(2, 5 * zoom);
 
-      for (let index = 0; index < layout.inputs; index += 1) {
-        const y = topLeft.y + (height * (index + 1)) / (layout.inputs + 1);
-        drawPin(ctx, topLeft.x, y, pinRadius);
-      }
-
-      for (let index = 0; index < layout.outputs; index += 1) {
-        const y = topLeft.y + (height * (index + 1)) / (layout.outputs + 1);
-        drawPin(ctx, topLeft.x + width, y, pinRadius);
+      for (const pin of chip.pins) {
+        const anchor = pinAnchor(chip, pin);
+        const screen = toScreen(canvas, anchor.x, anchor.y);
+        drawPin(ctx, screen.x, screen.y, pinRadius);
       }
     }
+  };
+
+  const drawWires = (
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    chips: ChipViewInst[],
+    wires: WireView[],
+    pendingPinId: PinId | null,
+    previewEnd: Point | null,
+  ) => {
+    const zoom = world.camera.zoom;
+
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.lineWidth = Math.max(1, 2 * zoom);
+    ctx.strokeStyle = "#9b96d0";
+
+    for (const wire of wires) {
+      const start = findPinAnchor(chips, wire.fromPin);
+      const end = findPinAnchor(chips, wire.toPin);
+
+      if (!start || !end) {
+        continue;
+      }
+
+      const startScreen = toScreen(canvas, start.x, start.y);
+      const endScreen = toScreen(canvas, end.x, end.y);
+
+      ctx.beginPath();
+      ctx.moveTo(startScreen.x, startScreen.y);
+      ctx.lineTo(endScreen.x, endScreen.y);
+      ctx.stroke();
+    }
+
+    if (pendingPinId && previewEnd) {
+      const start = findPinAnchor(chips, pendingPinId);
+
+      if (start) {
+        const startScreen = toScreen(canvas, start.x, start.y);
+        const endScreen = toScreen(canvas, previewEnd.x, previewEnd.y);
+
+        ctx.setLineDash([Math.max(2, 6 * zoom), Math.max(2, 4 * zoom)]);
+        ctx.strokeStyle = "#65b89a";
+        ctx.beginPath();
+        ctx.moveTo(startScreen.x, startScreen.y);
+        ctx.lineTo(endScreen.x, endScreen.y);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
   };
 
   const value = useMemo<CanvasContextValue>(
@@ -213,8 +270,9 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       clearCanvas,
       drawBackground,
       drawChips,
+      drawWires,
     }),
-    [clearCanvas, drawBackground, drawChips],
+    [clearCanvas, drawBackground, drawChips, drawWires],
   );
 
   return (

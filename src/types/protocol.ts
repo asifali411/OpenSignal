@@ -7,6 +7,13 @@ type PortId = string;
 
 type LogicValue = { Bit: boolean } | { Bus: boolean[] } | "Unknown";
 
+type PinDir = "In" | "Out" | "InOut";
+
+type PinSpec = {
+  id: PinId;
+  dir: PinDir;
+};
+
 type ChipKind =
   | "in1"
   | "out1"
@@ -41,6 +48,7 @@ type Command =
       scope: Scope;
       chipId: ChipInstId;
       kind: ChipKind;
+      pins: PinSpec[];
     }
   | { type: "remove_chip"; scope: Scope; chipId: ChipInstId }
   | {
@@ -85,6 +93,7 @@ type Event =
       fromPin: PinId;
       toPin: PinId;
     }
+  | { type: "wire_removed"; scope: Scope; wireId: WireId }
   | { type: "wire_rejected"; wireId: WireId; reason: RejectReason }
   | { type: "set_pin"; scope: Scope; pinId: PinId; value: LogicValue }
   | { type: "set_net"; scope: Scope; netId: NetId; value: LogicValue }
@@ -128,6 +137,8 @@ export {
   type NetId,
   type PortId,
   type LogicValue,
+  type PinDir,
+  type PinSpec,
   type ChipKind,
   type ValidationError,
   type Scope,
