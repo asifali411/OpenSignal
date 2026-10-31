@@ -10,11 +10,17 @@ import {
 import styles from "../../Workspace.module.css";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useChips } from "@/sim/render/chips";
 
 const WorkspaceHeader = () => {
 
   const navigate = useNavigate();
   const [chipName, setChipName] = useState("unnamed-chip");
+  const { saveChip } = useChips();
+
+  const handleSaveChip = () => {
+    void saveChip(chipName);
+  };
 
   return (
     <header className={styles.topbar}>
@@ -57,6 +63,7 @@ const WorkspaceHeader = () => {
         <button
           type="button"
           className={`${styles.toolbar__btn} ${styles.toolbar__primaryBtn}`}
+          onClick={handleSaveChip}
         >
           <Cpu strokeWidth={1.5} size={18} />
           <span>Save chip</span>

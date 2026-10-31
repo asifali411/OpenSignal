@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use crate::sim::{
-  components::circuit::Circuit,
+  components::{chip_def::ChipDefLogic, circuit::Circuit},
   evaluation_queue::EvaluationQueue,
+  primitives::id::ChipDefId,
   validation::{validate, ValidationError},
 };
 
@@ -8,6 +11,7 @@ use crate::sim::{
 pub struct Simulator {
   pub evaluation_queue: EvaluationQueue,
   pub circuit: Circuit,
+  pub defs: HashMap<ChipDefId, ChipDefLogic>,
   pub tick: u64,
 }
 
@@ -20,12 +24,23 @@ impl Simulator {
     Self {
       evaluation_queue: EvaluationQueue::with_delay(delay_ticks),
       circuit: Circuit::new(),
+      defs: HashMap::new(),
       tick: 0,
     }
   }
 
   pub fn load_circuit(&mut self, circuit: Circuit) {
     self.circuit = circuit;
+  }
+
+  pub fn add_def(&mut self, def: ChipDefLogic) -> ChipDefId {
+    let id = def.id;
+    self.defs.insert(id, def);
+    id
+  }
+
+  pub fn get_def(&self, id: ChipDefId) -> Option<&ChipDefLogic> {
+    self.defs.get(&id)
   }
 
   pub fn validate(&self) -> Vec<ValidationError> {

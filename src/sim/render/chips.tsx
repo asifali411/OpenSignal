@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type {
+  ChipDefId,
   ChipInstId,
   ChipKind,
   LogicValue,
@@ -19,7 +20,13 @@ import type {
   SubscriptionSnapshot,
   WireId,
 } from "@/types/protocol";
-import type { ChipViewInst, ViewPin, WireView } from "@/types/view";
+import type {
+  ChipViewDef,
+  ChipViewInst,
+  ViewBounds,
+  ViewPin,
+  WireView,
+} from "@/types/view";
 import { useToast } from "@/site/providers/ToastProvider";
 import {
   getSubscriptions,
@@ -33,6 +40,7 @@ import { useWorld } from "./world";
 interface ChipsContextValue {
   chips: ChipViewInst[];
   wires: WireView[];
+  defs: ChipViewDef[];
   pinValues: Record<PinId, LogicValue>;
   netValues: Record<NetId, LogicValue>;
   subscriptions: SubscriptionSnapshot | null;
@@ -42,6 +50,7 @@ interface ChipsContextValue {
   disconnectWire: (wireId: WireId) => Promise<void>;
   setInput: (pinId: PinId, value: LogicValue) => Promise<void>;
   toggleInput: (chipId: ChipInstId) => Promise<void>;
+  saveChip: (name: string) => Promise<ChipDefId | null>;
 }
 
 const ChipsContext = createContext<ChipsContextValue | null>(null);
@@ -52,6 +61,27 @@ const ROOT_SCOPE: Scope = { type: "root" };
 
 const snapToGrid = (value: number) =>
   Math.round(value / GRID_SIZE) * GRID_SIZE;
+
+const computeBounds = (chips: ChipViewInst[]): ViewBounds => {
+  if (chips.length === 0) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+
+  for (const chip of chips) {
+    const layout = chipLayout(chip.kind);
+    minX = Math.min(minX, chip.x - layout.width / 2);
+    minY = Math.min(minY, chip.y - layout.height / 2);
+    maxX = Math.max(maxX, chip.x + layout.width / 2);
+    maxY = Math.max(maxY, chip.y + layout.height / 2);
+  }
+
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+};
 
 const buildPins = (kind: ChipKind): ViewPin[] => {
   const layout = chipLayout(kind);
@@ -94,6 +124,7 @@ const isBitHigh = (value: LogicValue | undefined) =>
 const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const [chips, setChips] = useState<ChipViewInst[]>([]);
   const [wires, setWires] = useState<WireView[]>([]);
+  const [defs, setDefs] = useState<ChipViewDef[]>([]);
   const [pinValues, setPinValues] = useState<Record<PinId, LogicValue>>({});
   const [netValues, setNetValues] = useState<Record<NetId, LogicValue>>({});
   const [subscriptions, setSubscriptions] =
@@ -458,10 +489,104 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     [chips, pinValues, setInput],
   );
 
+  const saveChip = useCallback(
+    async (name: string): Promise<ChipDefId | null> => {
+      const trimmed = name.trim();
+
+      if (!trimmed) {
+        addToast("Enter a chip name before saving", { variant: "error" });
+        return null;
+      }
+
+      const boundaryPins = chips.flatMap((chip) => {
+        if (chip.kind === "in1") {
+          return chip.pins.filter(
+            (pin) => pin.dir === "Out" || pin.dir === "InOut",
+          );
+        }
+
+        if (chip.kind === "out1") {
+          return chip.pins.filter(
+            (pin) => pin.dir === "In" || pin.dir === "InOut",
+          );
+        }
+
+        return [];
+      });
+
+      if (boundaryPins.length === 0) {
+        addToast("Add an IN and OUT chip to define the saved chip's pins", {
+          variant: "error",
+        });
+        return null;
+      }
+
+      try {
+        const batch = await submitCommands([
+          {
+            type: "save_chip",
+            scope: ROOT_SCOPE,
+            name: trimmed,
+            pinOrder: boundaryPins.map((pin) => pin.id),
+          },
+        ]);
+
+        const rejected = batch.events.find(
+          (event) => event.type === "rejected",
+        );
+
+        if (rejected && rejected.type === "rejected") {
+          addToast(describeRejection(rejected.reason), { variant: "error" });
+          return null;
+        }
+
+        const saved = batch.events.find(
+          (event) => event.type === "def_saved",
+        );
+
+        if (!saved || saved.type !== "def_saved") {
+          addToast("Chip definition was not confirmed", { variant: "error" });
+          return null;
+        }
+
+        const definition: ChipViewDef = {
+          id: saved.defId,
+          name: saved.name,
+          isPrimitive: false,
+          color: "#5b8def",
+          pins: saved.pins.map((pin) => ({ id: pin.id, dir: pin.dir })),
+          layout: {
+            instances: chips.map((chip) => ({
+              ...chip,
+              pins: chip.pins.map((pin) => ({ ...pin })),
+            })),
+            wires: wires
+              .filter((wire) => !wire.pending)
+              .map((wire) => ({ ...wire })),
+            bounds: computeBounds(chips),
+          },
+        };
+
+        setDefs((prev) => [
+          ...prev.filter((def) => def.id !== definition.id),
+          definition,
+        ]);
+        addToast(`Saved chip "${saved.name}"`, { variant: "success" });
+        return saved.defId;
+      } catch (error) {
+        console.error("Failed to save chip:", error);
+        addToast("Failed to save chip", { variant: "error" });
+        return null;
+      }
+    },
+    [addToast, chips, wires],
+  );
+
   const value = useMemo<ChipsContextValue>(
     () => ({
       chips,
       wires,
+      defs,
       pinValues,
       netValues,
       subscriptions,
@@ -471,10 +596,12 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       disconnectWire,
       setInput,
       toggleInput,
+      saveChip,
     }),
     [
       chips,
       wires,
+      defs,
       pinValues,
       netValues,
       subscriptions,
@@ -484,6 +611,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       disconnectWire,
       setInput,
       toggleInput,
+      saveChip,
     ],
   );
 

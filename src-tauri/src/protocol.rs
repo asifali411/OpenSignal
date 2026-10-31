@@ -68,6 +68,11 @@ pub enum Command {
   CloseScope {
     scope: Scope,
   },
+  SaveChip {
+    scope: Scope,
+    name: String,
+    pin_order: Vec<PinId>,
+  },
   SetSimSpeed {
     ticks_per_second: u32,
   },
@@ -135,6 +140,11 @@ pub enum Event {
   ScopeClosed {
     scope: Scope,
   },
+  DefSaved {
+    def_id: ChipDefId,
+    name: String,
+    pins: Vec<PinSpec>,
+  },
 }
 
 impl Event {
@@ -152,6 +162,7 @@ impl Event {
       | Event::Rejected { .. }
       | Event::WireRejected { .. }
       | Event::Tick { .. }
+      | Event::DefSaved { .. }
       | Event::SimState { .. } => None,
     }
   }

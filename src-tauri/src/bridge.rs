@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+  collections::{HashMap, HashSet},
+  sync::Mutex,
+};
 
 use tauri::{AppHandle, Emitter, State};
 
@@ -7,15 +10,20 @@ use crate::{
     Command, CommandBatch, Event, EventBatch, PinSpec, RejectReason, Scope, PROTOCOL_VERSION,
   },
   sim::{
-    components::{chip::Chip, pin::Pin, wire::Wire},
+    components::{
+      chip::Chip,
+      chip_def::{ChipDefLogic, PinDefLogic},
+      pin::Pin,
+      wire::Wire,
+    },
     primitives::{
       chip_kind::ChipKind,
-      id::{ChipInstId, NetId, PinId, WireId},
+      id::{ChipDefId, ChipInstId, NetId, PinId, WireId},
       pin_kind::PinDir,
       value::LogicValue,
     },
     simulator::Simulator,
-    validation::ValidationError,
+    validation::{validate_directions, validate_widths, ValidationError},
   },
   subscription::{SubscriptionManager, SubscriptionSnapshot},
 };
@@ -102,6 +110,11 @@ fn apply_command(
       subscriptions.close();
       Ok(vec![Event::ScopeClosed { scope: *scope }])
     }
+    Command::SaveChip {
+      scope,
+      name,
+      pin_order,
+    } => save_chip(simulator, *scope, name, pin_order),
     _ => Ok(Vec::new()),
   }
 }
@@ -352,6 +365,122 @@ fn set_input(
   }
 
   Ok(events)
+}
+
+fn save_chip(
+  simulator: &mut Simulator,
+  scope: Scope,
+  name: &str,
+  pin_order: &[PinId],
+) -> Result<Vec<Event>, RejectReason> {
+  ensure_root(scope, "chips can only be saved from the root scope for now")?;
+
+  let name = name.trim();
+
+  if name.is_empty() {
+    return Err(RejectReason::NotSupported {
+      detail: "chip name cannot be empty".to_string(),
+    });
+  }
+
+  let mut errors = validate_widths(&simulator.circuit);
+  errors.extend(validate_directions(&simulator.circuit));
+
+  if !errors.is_empty() {
+    return Err(RejectReason::validation(errors));
+  }
+
+  let boundary: HashSet<PinId> = simulator
+    .circuit
+    .pins
+    .iter()
+    .filter(|(_, pin)| {
+      match simulator
+        .circuit
+        .chips
+        .get(&pin.chip)
+        .map(|chip| &chip.kind)
+      {
+        Some(ChipKind::In1) => matches!(pin.dir, PinDir::Out | PinDir::InOut),
+        Some(ChipKind::Out1) => matches!(pin.dir, PinDir::In | PinDir::InOut),
+        _ => false,
+      }
+    })
+    .map(|(pin_id, _)| *pin_id)
+    .collect();
+
+  let mut requested = HashSet::new();
+
+  for pin_id in pin_order {
+    if !requested.insert(*pin_id) {
+      return Err(RejectReason::NotSupported {
+        detail: "chip pin order contains a duplicate".to_string(),
+      });
+    }
+
+    if !boundary.contains(pin_id) {
+      return Err(RejectReason::NotSupported {
+        detail: "chip pins must come from the circuit's input and output chips".to_string(),
+      });
+    }
+  }
+
+  if requested.len() != boundary.len() {
+    return Err(RejectReason::NotSupported {
+      detail: "chip pins must include every input and output chip in the circuit".to_string(),
+    });
+  }
+
+  let mut pins = Vec::with_capacity(pin_order.len());
+  let mut specs = Vec::with_capacity(pin_order.len());
+
+  for pin_id in pin_order {
+    let pin = simulator
+      .circuit
+      .pins
+      .get(pin_id)
+      .ok_or(RejectReason::UnknownPin { pin_id: *pin_id })?;
+    let chip = simulator
+      .circuit
+      .chips
+      .get(&pin.chip)
+      .ok_or(RejectReason::UnknownChip { chip_id: pin.chip })?;
+
+    let dir = match &chip.kind {
+      ChipKind::In1 => PinDir::In,
+      ChipKind::Out1 => PinDir::Out,
+      _ => {
+        return Err(RejectReason::NotSupported {
+          detail: "chip pins must come from input or output chips".to_string(),
+        })
+      }
+    };
+
+    pins.push(PinDefLogic {
+      id: *pin_id,
+      name: pin.name.clone(),
+      dir: dir.clone(),
+      width: pin.width,
+    });
+    specs.push(PinSpec { id: *pin_id, dir });
+  }
+
+  let def_id = ChipDefId(uuid::Uuid::new_v4());
+  let def = ChipDefLogic {
+    id: def_id,
+    name: name.to_string(),
+    is_primitive: false,
+    delay_ticks: 0,
+    pins,
+    circuit: simulator.circuit.clone(),
+  };
+  simulator.add_def(def);
+
+  Ok(vec![Event::DefSaved {
+    def_id,
+    name: name.to_string(),
+    pins: specs,
+  }])
 }
 
 fn map_command_result(seq: u64, result: Result<Vec<Event>, RejectReason>) -> Vec<Event> {
@@ -934,5 +1063,194 @@ mod tests {
   fn successful_command_events_pass_through_without_per_command_ack() {
     let events = map_command_result(5, Ok(vec![Event::Tick { tick: 1 }]));
     assert_eq!(events, vec![Event::Tick { tick: 1 }]);
+  }
+
+  #[test]
+  fn save_chip_creates_definition_with_flipped_boundary_pins() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+    let gate_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let output_pins = setup_chip(&mut simulator, ChipKind::Out1);
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: WireId(Uuid::new_v4()),
+            from_pin: input_pins[0],
+            to_pin: gate_pins[0],
+          },
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: WireId(Uuid::new_v4()),
+            from_pin: gate_pins[1],
+            to_pin: output_pins[0],
+          },
+        ],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        2,
+        2,
+        vec![Command::SaveChip {
+          scope: Scope::Root,
+          name: " inverter ".to_string(),
+          pin_order: vec![input_pins[0], output_pins[0]],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    let saved = events
+      .events
+      .iter()
+      .find_map(|event| match event {
+        Event::DefSaved { def_id, name, pins } => Some((*def_id, name.clone(), pins.clone())),
+        _ => None,
+      })
+      .expect("expected a definition saved event");
+
+    assert_eq!(saved.1, "inverter");
+    assert_eq!(
+      saved.2,
+      vec![
+        PinSpec {
+          id: input_pins[0],
+          dir: PinDir::In,
+        },
+        PinSpec {
+          id: output_pins[0],
+          dir: PinDir::Out,
+        },
+      ]
+    );
+
+    let def = simulator.get_def(saved.0).expect("definition was stored");
+    assert_eq!(def.name, "inverter");
+    assert!(!def.is_primitive);
+    assert_eq!(def.pins.len(), 2);
+    assert_eq!(def.pins[0].dir, PinDir::In);
+    assert_eq!(def.pins[1].dir, PinDir::Out);
+    assert_eq!(def.circuit.chips.len(), 3);
+    assert_eq!(def.circuit.wires.len(), 2);
+  }
+
+  #[test]
+  fn save_chip_rejects_missing_boundary_pins() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+    setup_chip(&mut simulator, ChipKind::Out1);
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::SaveChip {
+          scope: Scope::Root,
+          name: "incomplete".to_string(),
+          pin_order: vec![input_pins[0]],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::NotSupported { .. },
+        ..
+      })
+    ));
+    assert!(simulator.defs.is_empty());
+  }
+
+  #[test]
+  fn save_chip_rejects_invalid_widths() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+    let gate_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let output_pins = setup_chip(&mut simulator, ChipKind::Out1);
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::Connect {
+          scope: Scope::Root,
+          wire_id: WireId(Uuid::new_v4()),
+          from_pin: input_pins[0],
+          to_pin: gate_pins[0],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+    simulator.circuit.pins.get_mut(&gate_pins[0]).unwrap().width = 4;
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        2,
+        1,
+        vec![Command::SaveChip {
+          scope: Scope::Root,
+          name: "bad width".to_string(),
+          pin_order: vec![input_pins[0], output_pins[0]],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::Validation { .. },
+        ..
+      })
+    ));
+    assert!(simulator.defs.is_empty());
+  }
+
+  #[test]
+  fn save_chip_rejects_empty_name() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+    let output_pins = setup_chip(&mut simulator, ChipKind::Out1);
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::SaveChip {
+          scope: Scope::Root,
+          name: "   ".to_string(),
+          pin_order: vec![input_pins[0], output_pins[0]],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::NotSupported { .. },
+        ..
+      })
+    ));
+    assert!(simulator.defs.is_empty());
   }
 }

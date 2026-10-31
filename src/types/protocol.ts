@@ -62,6 +62,12 @@ type Command =
   | { type: "set_input"; scope: Scope; pinId: PinId; value: LogicValue }
   | { type: "open_scope"; scope: Scope }
   | { type: "close_scope"; scope: Scope }
+  | {
+      type: "save_chip";
+      scope: Scope;
+      name: string;
+      pinOrder: PinId[];
+    }
   | { type: "set_sim_speed"; ticksPerSecond: number }
   | { type: "step"; ticks: number };
 
@@ -105,7 +111,13 @@ type Event =
       ticksPerSecond: number;
     }
   | { type: "scope_opened"; scope: Scope }
-  | { type: "scope_closed"; scope: Scope };
+  | { type: "scope_closed"; scope: Scope }
+  | {
+      type: "def_saved";
+      defId: ChipDefId;
+      name: string;
+      pins: PinSpec[];
+    };
 
 type CommandBatch = {
   v: number;
