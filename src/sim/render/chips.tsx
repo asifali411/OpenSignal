@@ -86,6 +86,15 @@ const chipColor = (kind: ChipKind, defs: ChipDefLookup): ViewColor => {
     return def ? { ...def.color } : colorFromKey(kind.custom);
   }
 
+  if (kind == "in1" || kind == "out1") {
+    return {
+      red: 216,
+      green: 117,
+      blue: 125,
+      alpha: 1,
+    }
+  }
+
   return colorFromKey(kind);
 };
 

@@ -12,7 +12,7 @@ type ChipLayout = {
 
 type ChipDefLookup = ReadonlyMap<ChipDefId, ChipViewDef>;
 
-const WIRE_GRID_SIZE = 50;
+const WIRE_GRID_SIZE = 10;
 
 const snapToGrid = (value: number, gridSize: number) =>
   Math.round(value / gridSize) * gridSize;

@@ -15,6 +15,14 @@ type ChipTrayCategory = {
 
 const DEFAULT_TRAY_CATEGORIES: ChipTrayCategory[] = [
   {
+    id: "input-output",
+    label: "Input / Output",
+    items: [
+      { name: "IN", kind: "in1" },
+      { name: "OUT", kind: "out1" },
+    ],
+  },
+  {
     id: "basic-gates",
     label: "Basic Gates",
     items: [
@@ -22,15 +30,9 @@ const DEFAULT_TRAY_CATEGORIES: ChipTrayCategory[] = [
       { name: "OR", kind: "or" },
       { name: "NOT", kind: "not" },
       { name: "NAND", kind: "nand" },
-    ],
-  },
-  {
-    id: "input-output",
-    label: "Input / Output",
-    items: [
-      { name: "IN", kind: "in1" },
-      { name: "OUT", kind: "out1" },
-      { name: "LED" },
+      { name: "NOR", kind: "nor" },
+      { name: "XOR", kind: "xor" },
+      { name: "XNOR", kind: "xnor" },
     ],
   },
   {

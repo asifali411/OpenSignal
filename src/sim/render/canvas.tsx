@@ -69,11 +69,11 @@ const roundedRect = (
 const toCssColor = ({ red, green, blue, alpha }: ViewColor) =>
   `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 
-const lighten = (color: ViewColor, amount: number): ViewColor => ({
-  red: Math.round(color.red + (255 - color.red) * amount),
-  green: Math.round(color.green + (255 - color.green) * amount),
-  blue: Math.round(color.blue + (255 - color.blue) * amount),
-  alpha: color.alpha,
+const highlight = (): ViewColor => ({
+  red: 101,
+  green: 184,
+  blue: 154,
+  alpha: 1,
 });
 
 const valueColor = (value: LogicValue | undefined) => {
@@ -269,12 +269,24 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       const outputPin = chip.pins.find(
         (pin) => pin.dir === "Out" || pin.dir === "InOut",
       );
+      const inputPin = chip.pins.find(
+        (pin) => pin.dir === "In" || pin.dir === "InOut",
+      );
       const outputValue = outputPin ? pinValues[outputPin.id] : undefined;
-      const isHigh =
+      const inputValue = inputPin ? pinValues[inputPin.id] : undefined;
+
+      const isInputHigh =
         typeof outputValue === "object" &&
         outputValue !== null &&
         "Bit" in outputValue &&
         outputValue.Bit;
+
+      const isOutputHigh =
+        typeof inputValue === "object" &&
+        inputValue !== null &&
+        "Bit" in inputValue &&
+        inputValue.Bit;
+
       const topLeft = toScreen(
         canvas,
         chip.x - layout.width / 2,
@@ -287,7 +299,9 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       ctx.beginPath();
       roundedRect(ctx, topLeft.x, topLeft.y, width, height, radius);
       ctx.fillStyle = toCssColor(
-        chip.kind === "in1" && isHigh ? lighten(chip.color, 0.25) : chip.color,
+        chip.kind === "in1" && isInputHigh ? highlight() : 
+        chip.kind === "out1" && isOutputHigh ? highlight() : 
+        chip.color,
       );
       ctx.fill();
       ctx.lineWidth = Math.max(1, 2 * zoom);
