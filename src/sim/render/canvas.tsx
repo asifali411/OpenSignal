@@ -10,6 +10,7 @@ import {
   pinAnchor,
 } from "./chip-layout";
 import { useChips } from "./chips";
+import { type HoverTarget } from "./hit-test";
 import { useWorld } from "./world";
 
 interface CanvasContextValue {
@@ -28,6 +29,7 @@ interface CanvasContextValue {
     canvas: HTMLCanvasElement,
     chips: ChipViewInst[],
     pinValues: Record<PinId, LogicValue>,
+    hover: HoverTarget | null,
   ) => void;
   drawWires: (
     ctx: CanvasRenderingContext2D,
@@ -74,6 +76,8 @@ const valueColor = (value: LogicValue | undefined) => {
 
   return "#d0a86a";
 };
+
+const HOVER_PADDING = 5;
 
 const drawPin = (
   ctx: CanvasRenderingContext2D,
@@ -201,6 +205,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     canvas: HTMLCanvasElement,
     chips: ChipViewInst[],
     pinValues: Record<PinId, LogicValue>,
+    hover: HoverTarget | null,
   ) => {
     const zoom = world.camera.zoom;
 
@@ -247,6 +252,43 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
         drawPin(ctx, screen.x, screen.y, pinRadius, pinValues[pin.id]);
       }
     }
+
+    if (!hover) {
+      return;
+    }
+
+    const padding = HOVER_PADDING * zoom;
+
+    ctx.save();
+    ctx.setLineDash([Math.max(2, 6 * zoom), Math.max(2, 4 * zoom)]);
+    ctx.strokeStyle = "#f2f0f8";
+    ctx.lineWidth = Math.max(1, 1.5 * zoom);
+
+    if (hover.type === "pin") {
+      const anchor = pinAnchor(hover.chip, hover.pin, defLookup);
+      const screen = toScreen(canvas, anchor.x, anchor.y);
+      const pinRadius = Math.max(2, 5 * zoom);
+
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, pinRadius + padding, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      const layout = chipLayout(hover.chip.kind, defLookup);
+      const topLeft = toScreen(
+        canvas,
+        hover.chip.x - layout.width / 2 - HOVER_PADDING,
+        hover.chip.y - layout.height / 2 - HOVER_PADDING,
+      );
+      const width = (layout.width + HOVER_PADDING * 2) * zoom;
+      const height = (layout.height + HOVER_PADDING * 2) * zoom;
+      const radius = 10 * zoom + padding;
+
+      ctx.beginPath();
+      roundedRect(ctx, topLeft.x, topLeft.y, width, height, radius);
+      ctx.stroke();
+    }
+
+    ctx.restore();
   };
 
   const drawWires = (

@@ -12,6 +12,10 @@ type PinHit = {
   pin: ViewPin;
 };
 
+type HoverTarget =
+  | { type: "pin"; chip: ChipViewInst; pin: ViewPin }
+  | { type: "chip"; chip: ChipViewInst };
+
 const distance = (a: Point, b: Point) =>
   Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -113,4 +117,25 @@ const findWireAt = (
   return closest;
 };
 
-export { findPinAt, findWireAt, findChipAt };
+const findHoverTarget = (
+  chips: ChipViewInst[],
+  point: Point,
+  pinRadius: number,
+  defs?: ChipDefLookup,
+): HoverTarget | null => {
+  const pinHit = findPinAt(chips, point, pinRadius, defs);
+
+  if (pinHit) {
+    return { type: "pin", ...pinHit };
+  }
+
+  const chip = findChipAt(chips, point, defs);
+
+  if (chip) {
+    return { type: "chip", chip };
+  }
+
+  return null;
+};
+
+export { findPinAt, findWireAt, findChipAt, findHoverTarget, type HoverTarget };

@@ -8,7 +8,12 @@ import { useCanvas } from "@/sim/render/canvas";
 import { useMovement } from "@/sim/actions/movement";
 import { useChips } from "@/sim/render/chips";
 import { useWorld } from "@/sim/render/world";
-import { findChipAt, findPinAt, findWireAt } from "@/sim/render/hit-test";
+import {
+  findChipAt,
+  findHoverTarget,
+  findPinAt,
+  findWireAt,
+} from "@/sim/render/hit-test";
 import { buildChipDefLookup } from "@/sim/render/chip-layout";
 
 const CircuitCanvas = () => {
@@ -75,9 +80,16 @@ const CircuitCanvas = () => {
     };
 
     const resetCanvas = () => {
-      const previewEnd = pendingPinIdRef.current
-        ? toWorld(canvas, mouse.position.x, mouse.position.y)
-        : null;
+      const mouseWorld = toWorld(canvas, mouse.position.x, mouse.position.y);
+      const previewEnd = pendingPinIdRef.current ? mouseWorld : null;
+      const hover = mouse.drag.active
+        ? null
+        : findHoverTarget(
+            chipsRef.current,
+            mouseWorld,
+            10 / world.camera.zoom,
+            defsRef.current,
+          );
 
       clearCanvas(ctx, canvas.width, canvas.height);
       drawBackground(ctx, canvas, config.pref.grid);
@@ -90,7 +102,7 @@ const CircuitCanvas = () => {
         pendingPinIdRef.current,
         previewEnd,
       );
-      drawChips(ctx, canvas, chipsRef.current, pinValuesRef.current);
+      drawChips(ctx, canvas, chipsRef.current, pinValuesRef.current, hover);
     };
 
     const handleCanvasDoubleClick = (event: MouseEvent) => {
