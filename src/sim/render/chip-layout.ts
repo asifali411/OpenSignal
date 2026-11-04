@@ -12,6 +12,26 @@ type ChipLayout = {
 
 type ChipDefLookup = ReadonlyMap<ChipDefId, ChipViewDef>;
 
+const WIRE_GRID_SIZE = 50;
+
+const snapToGrid = (value: number, gridSize: number) =>
+  Math.round(value / gridSize) * gridSize;
+
+const wireRoute = (start: Point, end: Point): Point[] => {
+  if (Math.abs(start.y - end.y) < 0.5) {
+    return [start, end];
+  }
+
+  const midX = snapToGrid((start.x + end.x) / 2, WIRE_GRID_SIZE);
+
+  return [
+    start,
+    { x: midX, y: start.y },
+    { x: midX, y: end.y },
+    end,
+  ];
+};
+
 const buildChipDefLookup = (defs: ChipViewDef[]): ChipDefLookup =>
   new Map(defs.map((def) => [def.id, def]));
 
@@ -121,6 +141,7 @@ export {
   findPinAnchor,
   buildChipDefLookup,
   customLayout,
+  wireRoute,
   type ChipLayout,
   type ChipDefLookup,
 };

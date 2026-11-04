@@ -8,6 +8,7 @@ import {
   chipLayout,
   findPinAnchor,
   pinAnchor,
+  wireRoute,
 } from "./chip-layout";
 import { useChips } from "./chips";
 import { type HoverTarget } from "./hit-test";
@@ -325,14 +326,22 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
         continue;
       }
 
-      const startScreen = toScreen(canvas, start.x, start.y);
-      const endScreen = toScreen(canvas, end.x, end.y);
+      const route = wireRoute(start, end);
 
       ctx.globalAlpha = wire.pending ? 0.5 : 1;
       ctx.strokeStyle = valueColor(pinValues[wire.fromPin]);
       ctx.beginPath();
-      ctx.moveTo(startScreen.x, startScreen.y);
-      ctx.lineTo(endScreen.x, endScreen.y);
+
+      for (const [index, point] of route.entries()) {
+        const screen = toScreen(canvas, point.x, point.y);
+
+        if (index === 0) {
+          ctx.moveTo(screen.x, screen.y);
+        } else {
+          ctx.lineTo(screen.x, screen.y);
+        }
+      }
+
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -341,14 +350,22 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       const start = findPinAnchor(chips, pendingPinId, defLookup);
 
       if (start) {
-        const startScreen = toScreen(canvas, start.x, start.y);
-        const endScreen = toScreen(canvas, previewEnd.x, previewEnd.y);
+        const route = wireRoute(start, previewEnd);
 
         ctx.setLineDash([Math.max(2, 6 * zoom), Math.max(2, 4 * zoom)]);
         ctx.strokeStyle = "#65b89a";
         ctx.beginPath();
-        ctx.moveTo(startScreen.x, startScreen.y);
-        ctx.lineTo(endScreen.x, endScreen.y);
+
+        for (const [index, point] of route.entries()) {
+          const screen = toScreen(canvas, point.x, point.y);
+
+          if (index === 0) {
+            ctx.moveTo(screen.x, screen.y);
+          } else {
+            ctx.lineTo(screen.x, screen.y);
+          }
+        }
+
         ctx.stroke();
       }
     }

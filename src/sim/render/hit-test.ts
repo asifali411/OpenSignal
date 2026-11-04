@@ -4,6 +4,7 @@ import {
   chipLayout,
   findPinAnchor,
   pinAnchor,
+  wireRoute,
   type ChipDefLookup,
 } from "./chip-layout";
 
@@ -106,11 +107,19 @@ const findWireAt = (
       continue;
     }
 
-    const wireDistance = distanceToSegment(point, start, end);
+    const route = wireRoute(start, end);
 
-    if (wireDistance <= closestDistance) {
-      closest = wire;
-      closestDistance = wireDistance;
+    for (let index = 1; index < route.length; index += 1) {
+      const wireDistance = distanceToSegment(
+        point,
+        route[index - 1],
+        route[index],
+      );
+
+      if (wireDistance <= closestDistance) {
+        closest = wire;
+        closestDistance = wireDistance;
+      }
     }
   }
 
