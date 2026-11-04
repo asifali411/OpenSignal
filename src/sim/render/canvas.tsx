@@ -90,6 +90,50 @@ const valueColor = (value: LogicValue | undefined) => {
 
 const HOVER_PADDING = 5;
 
+const traceRoundedPolyline = (
+  ctx: CanvasRenderingContext2D,
+  points: Point[],
+  radius: number,
+) => {
+  if (points.length === 0) {
+    return;
+  }
+
+  ctx.moveTo(points[0].x, points[0].y);
+
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const previous = points[index - 1];
+    const current = points[index];
+    const next = points[index + 1];
+    const incoming = Math.hypot(
+      current.x - previous.x,
+      current.y - previous.y,
+    );
+    const outgoing = Math.hypot(next.x - current.x, next.y - current.y);
+    const corner = Math.min(radius, incoming / 2, outgoing / 2);
+
+    if (corner <= 0.5 || incoming === 0 || outgoing === 0) {
+      ctx.lineTo(current.x, current.y);
+      continue;
+    }
+
+    const enter = {
+      x: current.x - ((current.x - previous.x) / incoming) * corner,
+      y: current.y - ((current.y - previous.y) / incoming) * corner,
+    };
+    const exit = {
+      x: current.x + ((next.x - current.x) / outgoing) * corner,
+      y: current.y + ((next.y - current.y) / outgoing) * corner,
+    };
+
+    ctx.lineTo(enter.x, enter.y);
+    ctx.quadraticCurveTo(current.x, current.y, exit.x, exit.y);
+  }
+
+  const last = points[points.length - 1];
+  ctx.lineTo(last.x, last.y);
+};
+
 const drawPin = (
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -326,22 +370,14 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
         continue;
       }
 
-      const route = wireRoute(start, end);
+      const route = wireRoute(start, end).map((point) =>
+        toScreen(canvas, point.x, point.y),
+      );
 
       ctx.globalAlpha = wire.pending ? 0.5 : 1;
       ctx.strokeStyle = valueColor(pinValues[wire.fromPin]);
       ctx.beginPath();
-
-      for (const [index, point] of route.entries()) {
-        const screen = toScreen(canvas, point.x, point.y);
-
-        if (index === 0) {
-          ctx.moveTo(screen.x, screen.y);
-        } else {
-          ctx.lineTo(screen.x, screen.y);
-        }
-      }
-
+      traceRoundedPolyline(ctx, route, Math.max(2, 10 * zoom));
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -350,22 +386,14 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       const start = findPinAnchor(chips, pendingPinId, defLookup);
 
       if (start) {
-        const route = wireRoute(start, previewEnd);
+        const route = wireRoute(start, previewEnd).map((point) =>
+          toScreen(canvas, point.x, point.y),
+        );
 
         ctx.setLineDash([Math.max(2, 6 * zoom), Math.max(2, 4 * zoom)]);
         ctx.strokeStyle = "#65b89a";
         ctx.beginPath();
-
-        for (const [index, point] of route.entries()) {
-          const screen = toScreen(canvas, point.x, point.y);
-
-          if (index === 0) {
-            ctx.moveTo(screen.x, screen.y);
-          } else {
-            ctx.lineTo(screen.x, screen.y);
-          }
-        }
-
+        traceRoundedPolyline(ctx, route, Math.max(2, 10 * zoom));
         ctx.stroke();
       }
     }

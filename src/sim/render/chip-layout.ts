@@ -36,15 +36,15 @@ const buildChipDefLookup = (defs: ChipViewDef[]): ChipDefLookup =>
   new Map(defs.map((def) => [def.id, def]));
 
 const CHIP_LAYOUTS: Record<string, ChipLayout> = {
-  and: { label: "AND", width: 110, height: 80, inputs: 2, outputs: 1 },
-  or: { label: "OR", width: 110, height: 80, inputs: 2, outputs: 1 },
-  nand: { label: "NAND", width: 110, height: 80, inputs: 2, outputs: 1 },
-  not: { label: "NOT", width: 90, height: 70, inputs: 1, outputs: 1 },
-  nor: { label: "NOR", width: 110, height: 80, inputs: 2, outputs: 1 },
-  xor: { label: "XOR", width: 110, height: 80, inputs: 2, outputs: 1 },
-  xnor: { label: "XNOR", width: 110, height: 80, inputs: 2, outputs: 1 },
-  in1: { label: "IN", width: 80, height: 60, inputs: 0, outputs: 1 },
-  out1: { label: "OUT", width: 80, height: 60, inputs: 1, outputs: 0 },
+  and: { label: "AND", width: 110, height: 60, inputs: 2, outputs: 1 },
+  or: { label: "OR", width: 110, height: 60, inputs: 2, outputs: 1 },
+  nand: { label: "NAND", width: 110, height: 60, inputs: 2, outputs: 1 },
+  not: { label: "NOT", width: 90, height: 50, inputs: 1, outputs: 1 },
+  nor: { label: "NOR", width: 110, height: 60, inputs: 2, outputs: 1 },
+  xor: { label: "XOR", width: 110, height: 60, inputs: 2, outputs: 1 },
+  xnor: { label: "XNOR", width: 110, height: 60, inputs: 2, outputs: 1 },
+  in1: { label: "IN", width: 50, height: 50, inputs: 0, outputs: 1 },
+  out1: { label: "OUT", width: 50, height: 50, inputs: 1, outputs: 0 },
 };
 
 const FALLBACK_LAYOUT: ChipLayout = {
