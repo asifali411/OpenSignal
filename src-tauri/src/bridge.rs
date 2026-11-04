@@ -157,6 +157,24 @@ fn scope_circuit_mut(
   }
 }
 
+fn value_change_events(scope: Scope, changes: Vec<ValueChange>) -> Vec<Event> {
+  changes
+    .into_iter()
+    .map(|change| match change {
+      ValueChange::Pin { pin_id, value } => Event::SetPin {
+        scope,
+        pin_id,
+        value,
+      },
+      ValueChange::Net { net_id, value } => Event::SetNet {
+        scope,
+        net_id,
+        value,
+      },
+    })
+    .collect()
+}
+
 fn open_scope(
   simulator: &Simulator,
   subscriptions: &mut SubscriptionManager,
@@ -228,15 +246,40 @@ fn add_chip(
   chip.delay_ticks = def_delay;
   circuit.add_chip(chip);
 
+  let mut pin_ids = Vec::with_capacity(pins.len());
   for pin in pins {
-    circuit.add_pin(Pin::new(pin.id, pin.dir.clone(), chip_id));
+    let mut logic_pin = Pin::new(pin.id, pin.dir.clone(), chip_id);
+    logic_pin.value = LogicValue::Bit(false);
+    pin_ids.push(pin.id);
+    circuit.add_pin(logic_pin);
   }
 
-  Ok(vec![Event::ChipAdded {
+  settle(
+    circuit,
+    &HashMap::new(),
+    crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+  );
+
+  let mut events = Vec::with_capacity(1 + pin_ids.len());
+  events.push(Event::ChipAdded {
     scope,
     chip_id,
     kind,
-  }])
+  });
+
+  for pin_id in pin_ids {
+    let Some(pin) = circuit.pins.get(&pin_id) else {
+      continue;
+    };
+
+    events.push(Event::SetPin {
+      scope,
+      pin_id,
+      value: pin.value.clone(),
+    });
+  }
+
+  Ok(events)
 }
 
 fn connect(
@@ -295,12 +338,22 @@ fn connect(
   circuit.add_wire(Wire::new(wire_id, from_pin, to_pin));
   circuit.rebuild_nets();
 
-  Ok(vec![Event::WireAdded {
+  let mut events = vec![Event::WireAdded {
     scope,
     wire_id,
     from_pin,
     to_pin,
-  }])
+  }];
+  events.extend(value_change_events(
+    scope,
+    settle(
+      circuit,
+      &HashMap::new(),
+      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+    ),
+  ));
+
+  Ok(events)
 }
 
 fn disconnect(
@@ -366,24 +419,14 @@ fn set_input(
   }
 
   let source_values = HashMap::from([(pin_id, value)]);
-  for change in settle(
-    circuit,
-    &source_values,
-    crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
-  ) {
-    match change {
-      ValueChange::Pin { pin_id, value } => events.push(Event::SetPin {
-        scope,
-        pin_id,
-        value,
-      }),
-      ValueChange::Net { net_id, value } => events.push(Event::SetNet {
-        scope,
-        net_id,
-        value,
-      }),
-    }
-  }
+  events.extend(value_change_events(
+    scope,
+    settle(
+      circuit,
+      &source_values,
+      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+    ),
+  ));
 
   Ok(events)
 }
@@ -631,12 +674,18 @@ mod tests {
     let mut subscriptions = SubscriptionManager::new();
     let mut simulator = Simulator::new();
     let chip_id = ChipInstId(Uuid::new_v4());
-    let command = add_chip_command(chip_id, ChipKind::Nand);
-    let pin_count = match &command {
-      Command::AddChip { pins, .. } => pins.len(),
-      _ => 0,
-    };
-    let batch = CommandBatch::new(1, 0, vec![command]);
+    let pins = pin_specs(&ChipKind::Nand);
+    let pin_count = pins.len();
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::AddChip {
+        scope: Scope::Root,
+        chip_id,
+        kind: ChipKind::Nand,
+        pins: pins.clone(),
+      }],
+    );
 
     let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
 
@@ -647,6 +696,21 @@ mod tests {
           scope: Scope::Root,
           chip_id,
           kind: ChipKind::Nand,
+        },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: pins[0].id,
+          value: LogicValue::Bit(false),
+        },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: pins[1].id,
+          value: LogicValue::Bit(false),
+        },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: pins[2].id,
+          value: LogicValue::Bit(true),
         },
         Event::Ack,
       ]
@@ -694,6 +758,7 @@ mod tests {
     simulator.add_def(def);
 
     let chip_id = ChipInstId(Uuid::new_v4());
+    let pins = custom_pin_specs(&dirs);
     let batch = CommandBatch::new(
       1,
       0,
@@ -701,7 +766,7 @@ mod tests {
         scope: Scope::Root,
         chip_id,
         kind: ChipKind::Custom(def_id),
-        pins: custom_pin_specs(&dirs),
+        pins: pins.clone(),
       }],
     );
 
@@ -714,6 +779,16 @@ mod tests {
           scope: Scope::Root,
           chip_id,
           kind: ChipKind::Custom(def_id),
+        },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: pins[0].id,
+          value: LogicValue::Bit(false),
+        },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: pins[1].id,
+          value: LogicValue::Bit(false),
         },
         Event::Ack,
       ]
@@ -864,6 +939,14 @@ mod tests {
 
     let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
 
+    let net_id = *simulator
+      .circuit
+      .nets
+      .iter()
+      .find(|(_, net)| net.output_pins.contains(&source_pins[1]))
+      .map(|(net_id, _)| net_id)
+      .unwrap();
+
     assert_eq!(
       events.events,
       vec![
@@ -872,6 +955,21 @@ mod tests {
           wire_id,
           from_pin: source_pins[1],
           to_pin: sink_pins[0],
+        },
+        Event::SetNet {
+          scope: Scope::Root,
+          net_id,
+          value: LogicValue::Bit(true),
+        },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: sink_pins[0],
+          value: LogicValue::Bit(true),
+        },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: sink_pins[1],
+          value: LogicValue::Bit(false),
         },
         Event::Ack,
       ]
@@ -1097,7 +1195,7 @@ mod tests {
     ));
     assert_eq!(
       simulator.circuit.pins[&not_pins[1]].value,
-      LogicValue::Unknown
+      LogicValue::Bit(true)
     );
   }
 
@@ -1230,6 +1328,7 @@ mod tests {
     let scope = Scope::Chip { def_id };
     subscriptions.open(scope);
     let chip_id = ChipInstId(Uuid::new_v4());
+    let pins = pin_specs(&ChipKind::Nand);
     let batch = CommandBatch::new(
       1,
       0,
@@ -1237,7 +1336,7 @@ mod tests {
         scope,
         chip_id,
         kind: ChipKind::Nand,
-        pins: pin_specs(&ChipKind::Nand),
+        pins: pins.clone(),
       }],
     );
 
@@ -1250,6 +1349,21 @@ mod tests {
           scope,
           chip_id,
           kind: ChipKind::Nand,
+        },
+        Event::SetPin {
+          scope,
+          pin_id: pins[0].id,
+          value: LogicValue::Bit(false),
+        },
+        Event::SetPin {
+          scope,
+          pin_id: pins[1].id,
+          value: LogicValue::Bit(false),
+        },
+        Event::SetPin {
+          scope,
+          pin_id: pins[2].id,
+          value: LogicValue::Bit(true),
         },
         Event::Ack,
       ]

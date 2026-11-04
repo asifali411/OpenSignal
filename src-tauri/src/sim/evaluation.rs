@@ -67,9 +67,14 @@ pub fn settle(
 
     for net in circuit.nets.values_mut() {
       let previous = net.value.clone();
-      let value = net.resolve(&pin_values);
+      let value = if net.output_pins.is_empty() {
+        LogicValue::Bit(false)
+      } else {
+        net.resolve(&pin_values)
+      };
 
       if value != previous {
+        net.value = value.clone();
         changes.push(ValueChange::Net {
           net_id: net.id,
           value,
