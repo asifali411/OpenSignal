@@ -30,7 +30,7 @@ import type {
   WireView,
 } from "@/types/view";
 import { useToast } from "@/site/providers/ToastProvider";
-import colorFromString from "@/const/color-theme";
+import colorFromString from "@/util/color/string-to-color";
 import {
   getSubscriptions,
   onSimEvents,

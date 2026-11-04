@@ -13,6 +13,7 @@ import {
 import { useChips } from "./chips";
 import { type HoverTarget } from "./hit-test";
 import { useWorld } from "./world";
+import { theme } from "@/const/theme";
 
 interface CanvasContextValue {
   clearCanvas: (
@@ -69,23 +70,28 @@ const roundedRect = (
 const toCssColor = ({ red, green, blue, alpha }: ViewColor) =>
   `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 
-const highlight = (): ViewColor => ({
-  red: 101,
-  green: 184,
-  blue: 154,
-  alpha: 1,
+const toRgb = (color: number[]): string => 
+  `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+
+const toViewColor = (color: number[]): ViewColor => ({
+  red: color[0],
+  green: color[1],
+  blue: color[2],
+  alpha: 1
 });
+
+const highlight = (): ViewColor => toViewColor(theme.green);
 
 const valueColor = (value: LogicValue | undefined) => {
   if (value === undefined || value === "Unknown") {
-    return "#9b96d0";
+    return toRgb(theme.neutral);
   }
 
   if ("Bit" in value) {
-    return value.Bit ? "#65b89a" : "#55526f";
+    return value.Bit ? toRgb(theme.green) : toRgb(theme.neutral);
   }
 
-  return "#d0a86a";
+  return toRgb(theme.yellow);
 };
 
 const HOVER_PADDING = 5;
@@ -145,7 +151,7 @@ const drawPin = (
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.fillStyle = valueColor(value);
   ctx.fill();
-  ctx.strokeStyle = "#2c2a40";
+  ctx.strokeStyle = toRgb(theme.black);
   ctx.lineWidth = Math.max(1, radius / 2);
   ctx.stroke();
 };
@@ -168,8 +174,8 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     canvas: HTMLCanvasElement,
     gridType: Grid,
   ) => {
-    ctx.fillStyle = "#7c78a8";
-    ctx.strokeStyle = "#7c78a8";
+    ctx.fillStyle = toRgb(theme.borderPrimary);
+    ctx.strokeStyle = toRgb(theme.borderPrimary);
     ctx.globalAlpha = 0.1;
     ctx.lineWidth = 1;
     switch (gridType) {
@@ -305,10 +311,10 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       );
       ctx.fill();
       ctx.lineWidth = Math.max(1, 2 * zoom);
-      ctx.strokeStyle = "#55526f";
+      ctx.strokeStyle = toRgb(theme.borderPrimary);
       ctx.stroke();
 
-      ctx.fillStyle = "#2c2a40";
+      ctx.fillStyle = toRgb(theme.black);
       ctx.font = `${Math.max(10, 14 * zoom)}px Lexend, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -405,7 +411,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
         );
 
         ctx.setLineDash([Math.max(2, 6 * zoom), Math.max(2, 4 * zoom)]);
-        ctx.strokeStyle = "#65b89a";
+        ctx.strokeStyle = toRgb(theme.accent);
         ctx.beginPath();
         traceRoundedPolyline(ctx, route, Math.max(2, 10 * zoom));
         ctx.stroke();

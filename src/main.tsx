@@ -10,6 +10,9 @@ import { CanvasProvider } from "./sim/render/canvas";
 import { ActionProvider } from "./sim/actions/actions";
 import { MovementProvider } from "./sim/actions/movement";
 import { ChipsProvider } from "./sim/render/chips";
+import loadTheme from "./util/color/load-theme";
+
+loadTheme();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
