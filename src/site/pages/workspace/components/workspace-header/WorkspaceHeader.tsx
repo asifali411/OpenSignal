@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   CircuitBoard,
   Cpu,
   Info,
@@ -16,7 +17,7 @@ const WorkspaceHeader = () => {
 
   const navigate = useNavigate();
   const [chipName, setChipName] = useState("unnamed-chip");
-  const { saveChip } = useChips();
+  const { saveChip, openDef, closeChip } = useChips();
 
   const handleSaveChip = () => {
     void saveChip(chipName);
@@ -32,6 +33,17 @@ const WorkspaceHeader = () => {
         />
         <span className={styles.topbar__brandName}>OpenSignal</span>
       </div>
+
+      {openDef && (
+        <button
+          type="button"
+          className={styles.toolbar__btn}
+          onClick={() => void closeChip()}
+        >
+          <ArrowLeft strokeWidth={1.5} size={18} />
+          <span>{openDef.name}</span>
+        </button>
+      )}
 
       <form className={styles.topbar__chipNameForm}>
         <input

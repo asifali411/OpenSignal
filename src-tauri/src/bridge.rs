@@ -13,6 +13,7 @@ use crate::{
     components::{
       chip::Chip,
       chip_def::{ChipDefLogic, PinDefLogic},
+      circuit::Circuit,
       pin::Pin,
       wire::Wire,
     },
@@ -102,10 +103,7 @@ fn apply_command(
       pin_id,
       value,
     } => set_input(simulator, *scope, *pin_id, value.clone()),
-    Command::OpenScope { scope } => {
-      subscriptions.open(*scope);
-      Ok(vec![Event::ScopeOpened { scope: *scope }])
-    }
+    Command::OpenScope { scope } => open_scope(simulator, subscriptions, *scope),
     Command::CloseScope { scope } => {
       subscriptions.close();
       Ok(vec![Event::ScopeClosed { scope: *scope }])
@@ -129,6 +127,45 @@ fn ensure_root(scope: Scope, detail: &str) -> Result<(), RejectReason> {
   }
 }
 
+fn ensure_scope_exists(simulator: &Simulator, scope: Scope) -> Result<(), RejectReason> {
+  match scope {
+    Scope::Root => Ok(()),
+    Scope::Chip { def_id } => {
+      if simulator.defs.contains_key(&def_id) {
+        Ok(())
+      } else {
+        Err(RejectReason::UnknownDef { def_id })
+      }
+    }
+  }
+}
+
+fn scope_circuit_mut(
+  simulator: &mut Simulator,
+  scope: Scope,
+) -> Result<&mut Circuit, RejectReason> {
+  match scope {
+    Scope::Root => Ok(&mut simulator.circuit),
+    Scope::Chip { def_id } => Ok(
+      &mut simulator
+        .defs
+        .get_mut(&def_id)
+        .ok_or(RejectReason::UnknownDef { def_id })?
+        .circuit,
+    ),
+  }
+}
+
+fn open_scope(
+  simulator: &Simulator,
+  subscriptions: &mut SubscriptionManager,
+  scope: Scope,
+) -> Result<Vec<Event>, RejectReason> {
+  ensure_scope_exists(simulator, scope)?;
+  subscriptions.open(scope);
+  Ok(vec![Event::ScopeOpened { scope }])
+}
+
 fn add_chip(
   simulator: &mut Simulator,
   scope: Scope,
@@ -136,8 +173,6 @@ fn add_chip(
   kind: ChipKind,
   pins: &[PinSpec],
 ) -> Result<Vec<Event>, RejectReason> {
-  ensure_root(scope, "chips can only be added to the root scope for now")?;
-
   let expected_dirs = match kind.pin_dirs() {
     Some(dirs) => dirs,
     None => match &kind {
@@ -167,33 +202,33 @@ fn add_chip(
     });
   }
 
-  if simulator.circuit.chips.contains_key(&chip_id) {
+  let (def_name, def_delay) = match &kind {
+    ChipKind::Custom(def_id) => simulator
+      .get_def(*def_id)
+      .map(|def| (Some(def.name.clone()), def.delay_ticks))
+      .unwrap_or((None, 0)),
+    _ => (None, 0),
+  };
+
+  let circuit = scope_circuit_mut(simulator, scope)?;
+
+  if circuit.chips.contains_key(&chip_id) {
     return Err(RejectReason::DuplicateChip { chip_id });
   }
 
-  if pins
-    .iter()
-    .any(|pin| simulator.circuit.pins.contains_key(&pin.id))
-  {
+  if pins.iter().any(|pin| circuit.pins.contains_key(&pin.id)) {
     return Err(RejectReason::NotSupported {
       detail: "a pin with this ID already exists".to_string(),
     });
   }
 
   let mut chip = Chip::new(chip_id, kind.clone());
+  chip.name = def_name;
+  chip.delay_ticks = def_delay;
+  circuit.add_chip(chip);
 
-  if let ChipKind::Custom(def_id) = &kind {
-    if let Some(def) = simulator.get_def(*def_id) {
-      chip.name = Some(def.name.clone());
-      chip.delay_ticks = def.delay_ticks;
-    }
-  }
-
-  simulator.circuit.add_chip(chip);
   for pin in pins {
-    simulator
-      .circuit
-      .add_pin(Pin::new(pin.id, pin.dir.clone(), chip_id));
+    circuit.add_pin(Pin::new(pin.id, pin.dir.clone(), chip_id));
   }
 
   Ok(vec![Event::ChipAdded {
@@ -210,19 +245,17 @@ fn connect(
   from_pin: PinId,
   to_pin: PinId,
 ) -> Result<Vec<Event>, RejectReason> {
-  ensure_root(scope, "wires can only be added to the root scope for now")?;
+  let circuit = scope_circuit_mut(simulator, scope)?;
 
-  if simulator.circuit.wires.contains_key(&wire_id) {
+  if circuit.wires.contains_key(&wire_id) {
     return Err(RejectReason::DuplicateWire { wire_id });
   }
 
-  let from = simulator
-    .circuit
+  let from = circuit
     .pins
     .get(&from_pin)
     .ok_or(RejectReason::UnknownPin { pin_id: from_pin })?;
-  let to = simulator
-    .circuit
+  let to = circuit
     .pins
     .get(&to_pin)
     .ok_or(RejectReason::UnknownPin { pin_id: to_pin })?;
@@ -258,10 +291,8 @@ fn connect(
     ]));
   }
 
-  simulator
-    .circuit
-    .add_wire(Wire::new(wire_id, from_pin, to_pin));
-  simulator.circuit.rebuild_nets();
+  circuit.add_wire(Wire::new(wire_id, from_pin, to_pin));
+  circuit.rebuild_nets();
 
   Ok(vec![Event::WireAdded {
     scope,
@@ -276,16 +307,13 @@ fn disconnect(
   scope: Scope,
   wire_id: WireId,
 ) -> Result<Vec<Event>, RejectReason> {
-  ensure_root(
-    scope,
-    "wires can only be removed from the root scope for now",
-  )?;
+  let circuit = scope_circuit_mut(simulator, scope)?;
 
-  if simulator.circuit.wires.remove(&wire_id).is_none() {
+  if circuit.wires.remove(&wire_id).is_none() {
     return Err(RejectReason::UnknownWire { wire_id });
   }
 
-  simulator.circuit.rebuild_nets();
+  circuit.rebuild_nets();
 
   Ok(vec![Event::WireRemoved { scope, wire_id }])
 }
@@ -296,17 +324,15 @@ fn set_input(
   pin_id: PinId,
   value: LogicValue,
 ) -> Result<Vec<Event>, RejectReason> {
-  ensure_root(scope, "inputs can only be set in the root scope for now")?;
+  let circuit = scope_circuit_mut(simulator, scope)?;
 
-  let pin = simulator
-    .circuit
+  let pin = circuit
     .pins
     .get(&pin_id)
     .ok_or(RejectReason::UnknownPin { pin_id })?;
 
   let chip_id = pin.chip;
-  let chip = simulator
-    .circuit
+  let chip = circuit
     .chips
     .get(&chip_id)
     .ok_or(RejectReason::UnknownChip { chip_id })?;
@@ -326,8 +352,7 @@ fn set_input(
   let mut events = Vec::new();
 
   if pin.value != value {
-    simulator
-      .circuit
+    circuit
       .pins
       .get_mut(&pin_id)
       .expect("pin was just checked")
@@ -339,15 +364,13 @@ fn set_input(
     });
   }
 
-  let pin_values: HashMap<PinId, LogicValue> = simulator
-    .circuit
+  let pin_values: HashMap<PinId, LogicValue> = circuit
     .pins
     .iter()
     .map(|(id, pin)| (*id, pin.value.clone()))
     .collect();
 
-  let net_ids: Vec<NetId> = simulator
-    .circuit
+  let net_ids: Vec<NetId> = circuit
     .nets
     .values()
     .filter(|net| net.members.contains(&pin_id))
@@ -355,7 +378,7 @@ fn set_input(
     .collect();
 
   for net_id in net_ids {
-    let Some(net) = simulator.circuit.nets.get_mut(&net_id) else {
+    let Some(net) = circuit.nets.get_mut(&net_id) else {
       continue;
     };
     let previous_value = net.value.clone();
@@ -370,7 +393,7 @@ fn set_input(
     }
 
     for input_pin in net.input_pins.clone() {
-      let Some(pin) = simulator.circuit.pins.get_mut(&input_pin) else {
+      let Some(pin) = circuit.pins.get_mut(&input_pin) else {
         continue;
       };
 
@@ -815,14 +838,15 @@ mod tests {
   }
 
   #[test]
-  fn add_chip_outside_root_scope_is_rejected() {
+  fn add_chip_to_unknown_chip_scope_is_rejected() {
     let mut subscriptions = SubscriptionManager::new();
     let mut simulator = Simulator::new();
+    let def_id = ChipDefId(Uuid::new_v4());
     let batch = CommandBatch::new(
       1,
       0,
       vec![Command::AddChip {
-        scope: chip_scope(),
+        scope: Scope::Chip { def_id },
         chip_id: ChipInstId(Uuid::new_v4()),
         kind: ChipKind::Or,
         pins: pin_specs(&ChipKind::Or),
@@ -831,13 +855,16 @@ mod tests {
 
     let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
 
-    assert!(matches!(
-      events.events.first(),
-      Some(Event::Rejected {
-        reason: RejectReason::NotSupported { .. },
-        ..
-      })
-    ));
+    assert_eq!(
+      events.events,
+      vec![
+        Event::Rejected {
+          seq: 0,
+          reason: RejectReason::UnknownDef { def_id },
+        },
+        Event::Ack,
+      ]
+    );
   }
 
   #[test]
@@ -1168,7 +1195,9 @@ mod tests {
   fn open_scope_command_updates_subscriptions() {
     let mut subscriptions = SubscriptionManager::new();
     let mut simulator = Simulator::new();
-    let scope = chip_scope();
+    let def = custom_def("Chip", &[]);
+    let scope = Scope::Chip { def_id: def.id };
+    simulator.add_def(def);
     let batch = CommandBatch::new(1, 0, vec![Command::OpenScope { scope }]);
 
     let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
@@ -1179,6 +1208,68 @@ mod tests {
     );
     assert_eq!(subscriptions.open_scope(), Some(scope));
     assert!(subscriptions.is_subscribed(scope));
+  }
+
+  #[test]
+  fn open_unknown_scope_is_rejected() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let def_id = ChipDefId(Uuid::new_v4());
+    let scope = Scope::Chip { def_id };
+    let batch = CommandBatch::new(1, 0, vec![Command::OpenScope { scope }]);
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::Rejected {
+          seq: 0,
+          reason: RejectReason::UnknownDef { def_id },
+        },
+        Event::Ack,
+      ]
+    );
+    assert_eq!(subscriptions.open_scope(), Some(Scope::Root));
+  }
+
+  #[test]
+  fn add_chip_inside_chip_scope_updates_definition_circuit() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let def = custom_def("Parent", &[]);
+    let def_id = def.id;
+    simulator.add_def(def);
+
+    let scope = Scope::Chip { def_id };
+    subscriptions.open(scope);
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::AddChip {
+        scope,
+        chip_id,
+        kind: ChipKind::Nand,
+        pins: pin_specs(&ChipKind::Nand),
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::ChipAdded {
+          scope,
+          chip_id,
+          kind: ChipKind::Nand,
+        },
+        Event::Ack,
+      ]
+    );
+    assert!(simulator.circuit.chips.is_empty());
+    assert!(simulator.defs[&def_id].circuit.chips.contains_key(&chip_id));
   }
 
   #[test]

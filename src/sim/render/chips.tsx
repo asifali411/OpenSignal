@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type {
@@ -50,7 +51,11 @@ interface ChipsContextValue {
   netValues: Record<NetId, LogicValue>;
   subscriptions: SubscriptionSnapshot | null;
   pendingPinId: PinId | null;
+  activeScope: Scope;
+  openDef: ChipViewDef | null;
   placeChip: (kind: ChipKind) => Promise<void>;
+  openChip: (defId: ChipDefId) => Promise<void>;
+  closeChip: () => Promise<void>;
   connectPin: (pinId: PinId) => Promise<void>;
   disconnectWire: (wireId: WireId) => Promise<void>;
   setInput: (pinId: PinId, value: LogicValue) => Promise<void>;
@@ -63,6 +68,25 @@ const ChipsContext = createContext<ChipsContextValue | null>(null);
 const GRID_SIZE = 50;
 const PLACEMENT_STAGGER = 30;
 const ROOT_SCOPE: Scope = { type: "root" };
+const EMPTY_VALUES: Record<string, LogicValue> = {};
+
+type ScopeValues = Record<string, Record<string, LogicValue>>;
+
+const scopeKey = (scope: Scope) =>
+  scope.type === "root" ? "root" : `chip:${scope.defId}`;
+
+const mergeScopeValues = (
+  previous: ScopeValues,
+  next: ScopeValues,
+): ScopeValues => {
+  const merged = { ...previous };
+
+  for (const [scope, values] of Object.entries(next)) {
+    merged[scope] = { ...(merged[scope] ?? {}), ...values };
+  }
+
+  return merged;
+};
 
 const snapToGrid = (value: number) =>
   Math.round(value / GRID_SIZE) * GRID_SIZE;
@@ -145,17 +169,85 @@ const isBitHigh = (value: LogicValue | undefined) =>
   typeof value === "object" && value !== null && "Bit" in value && value.Bit;
 
 const ChipsProvider = ({ children }: { children: ReactNode }) => {
-  const [chips, setChips] = useState<ChipViewInst[]>([]);
-  const [wires, setWires] = useState<WireView[]>([]);
+  const [rootChips, setRootChips] = useState<ChipViewInst[]>([]);
+  const [rootWires, setRootWires] = useState<WireView[]>([]);
   const [defs, setDefs] = useState<ChipViewDef[]>([]);
-  const [pinValues, setPinValues] = useState<Record<PinId, LogicValue>>({});
-  const [netValues, setNetValues] = useState<Record<NetId, LogicValue>>({});
+  const [openDefId, setOpenDefId] = useState<ChipDefId | null>(null);
+  const [scopedPinValues, setScopedPinValues] = useState<ScopeValues>({});
+  const [scopedNetValues, setScopedNetValues] = useState<ScopeValues>({});
   const [subscriptions, setSubscriptions] =
     useState<SubscriptionSnapshot | null>(null);
   const [pendingPinId, setPendingPinId] = useState<PinId | null>(null);
   const { world } = useWorld();
   const { addToast } = useToast();
   const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
+  const openDef = useMemo(
+    () => (openDefId ? defs.find((def) => def.id === openDefId) ?? null : null),
+    [defs, openDefId],
+  );
+  const openDefIdValue = openDef?.id ?? null;
+  const activeScope = useMemo<Scope>(
+    () =>
+      openDefIdValue
+        ? { type: "chip", defId: openDefIdValue }
+        : ROOT_SCOPE,
+    [openDefIdValue],
+  );
+  const activeScopeKey = scopeKey(activeScope);
+  const chips = openDef ? openDef.layout.instances : rootChips;
+  const wires = openDef ? openDef.layout.wires : rootWires;
+  const pinValues = scopedPinValues[activeScopeKey] ?? EMPTY_VALUES;
+  const netValues = scopedNetValues[activeScopeKey] ?? EMPTY_VALUES;
+  const activeScopeRef = useRef(activeScope);
+  activeScopeRef.current = activeScope;
+
+  const setActiveChips = useCallback(
+    (updater: (previous: ChipViewInst[]) => ChipViewInst[]) => {
+      if (openDefIdValue) {
+        setDefs((previous) =>
+          previous.map((def) =>
+            def.id === openDefIdValue
+              ? {
+                  ...def,
+                  layout: {
+                    ...def.layout,
+                    instances: updater(def.layout.instances),
+                  },
+                }
+              : def,
+          ),
+        );
+        return;
+      }
+
+      setRootChips(updater);
+    },
+    [openDefIdValue],
+  );
+
+  const setActiveWires = useCallback(
+    (updater: (previous: WireView[]) => WireView[]) => {
+      if (openDefIdValue) {
+        setDefs((previous) =>
+          previous.map((def) =>
+            def.id === openDefIdValue
+              ? {
+                  ...def,
+                  layout: {
+                    ...def.layout,
+                    wires: updater(def.layout.wires),
+                  },
+                }
+              : def,
+          ),
+        );
+        return;
+      }
+
+      setRootWires(updater);
+    },
+    [openDefIdValue],
+  );
 
   useEffect(() => {
     let disposed = false;
@@ -209,30 +301,66 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         return;
       }
 
-      const pins: Record<PinId, LogicValue> = {};
-      const nets: Record<NetId, LogicValue> = {};
+      const pins: ScopeValues = {};
+      const nets: ScopeValues = {};
+
+      const recordValue = (
+        target: ScopeValues,
+        scope: Scope,
+        id: string,
+        value: LogicValue,
+      ) => {
+        const key = scopeKey(scope);
+        target[key] = { ...(target[key] ?? {}), [id]: value };
+      };
+
+      const updateWires = (
+        scope: Scope,
+        updater: (previous: WireView[]) => WireView[],
+      ) => {
+        if (scope.type === "root") {
+          setRootWires(updater);
+          return;
+        }
+
+        setDefs((previous) =>
+          previous.map((def) =>
+            def.id === scope.defId
+              ? {
+                  ...def,
+                  layout: {
+                    ...def.layout,
+                    wires: updater(def.layout.wires),
+                  },
+                }
+              : def,
+          ),
+        );
+      };
 
       for (const event of batch.events) {
         if (event.type === "set_pin") {
-          pins[event.pinId] = event.value;
+          recordValue(pins, event.scope, event.pinId, event.value);
         } else if (event.type === "set_net") {
-          nets[event.netId] = event.value;
+          recordValue(nets, event.scope, event.netId, event.value);
         } else if (event.type === "wire_added") {
-          setWires((prev) => {
-            const existing = prev.find((wire) => wire.id === event.wireId);
+          updateWires(event.scope, (previous) => {
+            const existing = previous.find(
+              (wire) => wire.id === event.wireId,
+            );
 
             if (existing) {
               if (!existing.pending) {
-                return prev;
+                return previous;
               }
 
-              return prev.map((wire) =>
+              return previous.map((wire) =>
                 wire.id === event.wireId ? { ...wire, pending: false } : wire,
               );
             }
 
             return [
-              ...prev,
+              ...previous,
               {
                 id: event.wireId,
                 fromPin: event.fromPin,
@@ -240,22 +368,23 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
               },
             ];
           });
-        } else if (
-          event.type === "wire_removed" ||
-          event.type === "wire_rejected"
-        ) {
-          setWires((prev) =>
-            prev.filter((wire) => wire.id !== event.wireId),
+        } else if (event.type === "wire_removed") {
+          updateWires(event.scope, (previous) =>
+            previous.filter((wire) => wire.id !== event.wireId),
+          );
+        } else if (event.type === "wire_rejected") {
+          updateWires(activeScopeRef.current, (previous) =>
+            previous.filter((wire) => wire.id !== event.wireId),
           );
         }
       }
 
       if (Object.keys(pins).length > 0) {
-        setPinValues((prev) => ({ ...prev, ...pins }));
+        setScopedPinValues((previous) => mergeScopeValues(previous, pins));
       }
 
       if (Object.keys(nets).length > 0) {
-        setNetValues((prev) => ({ ...prev, ...nets }));
+        setScopedNetValues((previous) => mergeScopeValues(previous, nets));
       }
     })
       .then((stop) => {
@@ -299,7 +428,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         const batch = await submitCommands([
           {
             type: "add_chip",
-            scope: ROOT_SCOPE,
+            scope: activeScope,
             chipId,
             kind,
             pins: pins.map((pin) => ({ id: pin.id, dir: pin.dir })),
@@ -324,13 +453,16 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           return;
         }
 
-        setChips((prev) => [...prev, { id: chipId, kind, x, y, pins }]);
+        setActiveChips((previous) => [
+          ...previous,
+          { id: chipId, kind, x, y, pins },
+        ]);
       } catch (error) {
         console.error("Failed to place chip:", error);
         addToast("Failed to place chip", { variant: "error" });
       }
     },
-    [addToast, chips.length, defLookup, world],
+    [activeScope, addToast, chips.length, defLookup, setActiveChips, world],
   );
 
   const connectPin = useCallback(
@@ -371,19 +503,21 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       const wireId = crypto.randomUUID();
 
       setPendingPinId(null);
-      setWires((prev) => [
-        ...prev,
+      setActiveWires((previous) => [
+        ...previous,
         { id: wireId, fromPin: fromPin.id, toPin: toPin.id, pending: true },
       ]);
 
       const removeOptimisticWire = () =>
-        setWires((prev) => prev.filter((wire) => wire.id !== wireId));
+        setActiveWires((previous) =>
+          previous.filter((wire) => wire.id !== wireId),
+        );
 
       try {
         const batch = await submitCommands([
           {
             type: "connect",
-            scope: ROOT_SCOPE,
+            scope: activeScope,
             wireId,
             fromPin: fromPin.id,
             toPin: toPin.id,
@@ -422,8 +556,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           return;
         }
 
-        setWires((prev) =>
-          prev.map((wire) =>
+        setActiveWires((previous) =>
+          previous.map((wire) =>
             wire.id === wireId ? { ...wire, pending: false } : wire,
           ),
         );
@@ -433,14 +567,14 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         addToast("Failed to connect pins", { variant: "error" });
       }
     },
-    [addToast, chips, pendingPinId],
+    [activeScope, addToast, chips, pendingPinId, setActiveWires],
   );
 
   const disconnectWire = useCallback(
     async (wireId: WireId) => {
       try {
         const batch = await submitCommands([
-          { type: "disconnect", scope: ROOT_SCOPE, wireId },
+          { type: "disconnect", scope: activeScope, wireId },
         ]);
 
         const rejected = batch.events.find(
@@ -461,21 +595,23 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           return;
         }
 
-        setWires((prev) => prev.filter((wire) => wire.id !== wireId));
+        setActiveWires((previous) =>
+          previous.filter((wire) => wire.id !== wireId),
+        );
         setPendingPinId(null);
       } catch (error) {
         console.error("Failed to remove wire:", error);
         addToast("Failed to remove wire", { variant: "error" });
       }
     },
-    [addToast],
+    [activeScope, addToast, setActiveWires],
   );
 
   const setInput = useCallback(
     async (pinId: PinId, value: LogicValue) => {
       try {
         const batch = await submitCommands([
-          { type: "set_input", scope: ROOT_SCOPE, pinId, value },
+          { type: "set_input", scope: activeScope, pinId, value },
         ]);
 
         const rejected = batch.events.find(
@@ -496,13 +632,17 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           return;
         }
 
-        setPinValues((prev) => ({ ...prev, [pinId]: confirmed.value }));
+        setScopedPinValues((previous) =>
+          mergeScopeValues(previous, {
+            [activeScopeKey]: { [pinId]: confirmed.value },
+          }),
+        );
       } catch (error) {
         console.error("Failed to set input:", error);
         addToast("Failed to set input", { variant: "error" });
       }
     },
-    [addToast],
+    [activeScope, activeScopeKey, addToast],
   );
 
   const toggleInput = useCallback(
@@ -521,6 +661,97 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     [chips, pinValues, setInput],
   );
 
+  const openChip = useCallback(
+    async (defId: ChipDefId) => {
+      if (openDefIdValue === defId) {
+        return;
+      }
+
+      if (!defs.some((def) => def.id === defId)) {
+        addToast("That chip definition no longer exists", {
+          variant: "error",
+        });
+        return;
+      }
+
+      const scope: Scope = { type: "chip", defId };
+
+      try {
+        const batch = await submitCommands([
+          { type: "open_scope", scope },
+        ]);
+
+        const rejected = batch.events.find(
+          (event) => event.type === "rejected",
+        );
+
+        if (rejected && rejected.type === "rejected") {
+          addToast(describeRejection(rejected.reason), { variant: "error" });
+          return;
+        }
+
+        const opened = batch.events.find(
+          (event) =>
+            event.type === "scope_opened" &&
+            event.scope.type === "chip" &&
+            event.scope.defId === defId,
+        );
+
+        if (!opened || opened.type !== "scope_opened") {
+          addToast("Opening the chip was not confirmed", { variant: "error" });
+          return;
+        }
+
+        setOpenDefId(defId);
+        setPendingPinId(null);
+        setSubscriptions(await getSubscriptions());
+      } catch (error) {
+        console.error("Failed to open chip:", error);
+        addToast("Failed to open chip", { variant: "error" });
+      }
+    },
+    [addToast, defs, openDefIdValue],
+  );
+
+  const closeChip = useCallback(async () => {
+    if (!openDefIdValue) {
+      return;
+    }
+
+    const scope: Scope = { type: "chip", defId: openDefIdValue };
+
+    try {
+      const batch = await submitCommands([{ type: "close_scope", scope }]);
+
+      const rejected = batch.events.find(
+        (event) => event.type === "rejected",
+      );
+
+      if (rejected && rejected.type === "rejected") {
+        addToast(describeRejection(rejected.reason), { variant: "error" });
+        return;
+      }
+
+      const closed = batch.events.find(
+        (event) => event.type === "scope_closed",
+      );
+
+      if (!closed || closed.type !== "scope_closed") {
+        addToast("Closing the chip was not confirmed", {
+          variant: "error",
+        });
+        return;
+      }
+
+      setOpenDefId(null);
+      setPendingPinId(null);
+      setSubscriptions(await getSubscriptions());
+    } catch (error) {
+      console.error("Failed to close chip:", error);
+      addToast("Failed to close chip", { variant: "error" });
+    }
+  }, [addToast, openDefIdValue]);
+
   const saveChip = useCallback(
     async (name: string): Promise<ChipDefId | null> => {
       const trimmed = name.trim();
@@ -530,7 +761,14 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         return null;
       }
 
-      const boundaryPins = chips.flatMap((chip) => {
+      if (openDefIdValue) {
+        addToast("Return to the top level to save a chip", {
+          variant: "error",
+        });
+        return null;
+      }
+
+      const boundaryPins = rootChips.flatMap((chip) => {
         if (chip.kind === "in1") {
           return chip.pins.filter(
             (pin) => pin.dir === "Out" || pin.dir === "InOut",
@@ -588,14 +826,14 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           color: "#5b8def",
           pins: saved.pins.map((pin) => ({ id: pin.id, dir: pin.dir })),
           layout: {
-            instances: chips.map((chip) => ({
+            instances: rootChips.map((chip) => ({
               ...chip,
               pins: chip.pins.map((pin) => ({ ...pin })),
             })),
-            wires: wires
+            wires: rootWires
               .filter((wire) => !wire.pending)
               .map((wire) => ({ ...wire })),
-            bounds: computeBounds(chips, defLookup),
+            bounds: computeBounds(rootChips, defLookup),
           },
         };
 
@@ -611,7 +849,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         return null;
       }
     },
-    [addToast, chips, defLookup, wires],
+    [addToast, defLookup, openDefIdValue, rootChips, rootWires],
   );
 
   const value = useMemo<ChipsContextValue>(
@@ -623,7 +861,11 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       netValues,
       subscriptions,
       pendingPinId,
+      activeScope,
+      openDef,
       placeChip,
+      openChip,
+      closeChip,
       connectPin,
       disconnectWire,
       setInput,
@@ -638,7 +880,11 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       netValues,
       subscriptions,
       pendingPinId,
+      activeScope,
+      openDef,
       placeChip,
+      openChip,
+      closeChip,
       connectPin,
       disconnectWire,
       setInput,

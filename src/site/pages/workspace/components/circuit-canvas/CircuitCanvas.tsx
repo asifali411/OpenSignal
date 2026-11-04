@@ -24,6 +24,7 @@ const CircuitCanvas = () => {
     defs,
     pinValues,
     pendingPinId,
+    openChip,
     connectPin,
     disconnectWire,
     toggleInput,
@@ -33,6 +34,7 @@ const CircuitCanvas = () => {
   const defsRef = useRef(buildChipDefLookup(defs));
   const pinValuesRef = useRef(pinValues);
   const pendingPinIdRef = useRef(pendingPinId);
+  const openChipRef = useRef(openChip);
   const connectPinRef = useRef(connectPin);
   const disconnectWireRef = useRef(disconnectWire);
   const toggleInputRef = useRef(toggleInput);
@@ -41,6 +43,7 @@ const CircuitCanvas = () => {
   defsRef.current = buildChipDefLookup(defs);
   pinValuesRef.current = pinValues;
   pendingPinIdRef.current = pendingPinId;
+  openChipRef.current = openChip;
   connectPinRef.current = connectPin;
   disconnectWireRef.current = disconnectWire;
   toggleInputRef.current = toggleInput;
@@ -88,6 +91,20 @@ const CircuitCanvas = () => {
         previewEnd,
       );
       drawChips(ctx, canvas, chipsRef.current, pinValuesRef.current);
+    };
+
+    const handleCanvasDoubleClick = (event: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const point = toWorld(
+        canvas,
+        event.clientX - rect.left,
+        event.clientY - rect.top,
+      );
+      const chipHit = findChipAt(chipsRef.current, point, defsRef.current);
+
+      if (chipHit && typeof chipHit.kind !== "string") {
+        void openChipRef.current(chipHit.kind.custom);
+      }
     };
 
     const handleCanvasClick = (event: MouseEvent) => {
@@ -138,6 +155,7 @@ const CircuitCanvas = () => {
 
     window.addEventListener("resize", resizeCanvas);
     canvas.addEventListener("click", handleCanvasClick);
+    canvas.addEventListener("dblclick", handleCanvasDoubleClick);
     mouse.start(canvas);
     keyboard.start();
 
@@ -154,6 +172,7 @@ const CircuitCanvas = () => {
     return () => {
       window.removeEventListener("resize", resizeCanvas);
       canvas.removeEventListener("click", handleCanvasClick);
+      canvas.removeEventListener("dblclick", handleCanvasDoubleClick);
       mouse.stop();
       keyboard.stop();
       cancelAnimationFrame(id);
