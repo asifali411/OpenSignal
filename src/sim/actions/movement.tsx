@@ -6,7 +6,11 @@ import {
   useMemo,
   useRef,
 } from "react";
+import type { ChipInstId } from "../../types/protocol";
 import { useWorld } from "../render/world";
+import { useChips } from "../render/chips";
+import { buildChipDefLookup } from "../render/chip-layout";
+import { findChipAt } from "../render/hit-test";
 import { useAction } from "../actions/actions";
 import { keyboard } from "../input/keyboard";
 import { mouse } from "../input/mouse";
@@ -18,7 +22,8 @@ interface MovementContextValue {
 const MovementContext = createContext<MovementContextValue | null>(null);
 
 const MovementProvider = ({ children }: { children: ReactNode }) => {
-  const { world } = useWorld();
+  const { world, toWorld } = useWorld();
+  const { chips, defs, moveChip } = useChips();
   const {
     moveCameraLeft,
     moveCameraRight,
@@ -27,6 +32,13 @@ const MovementProvider = ({ children }: { children: ReactNode }) => {
     zoomIn,
     zoomOut,
   } = useAction();
+  const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
+  const chipsRef = useRef(chips);
+  const defLookupRef = useRef(defLookup);
+  const moveChipRef = useRef(moveChip);
+  chipsRef.current = chips;
+  defLookupRef.current = defLookup;
+  moveChipRef.current = moveChip;
 
   const movementBindings = {
     moveLeft: [["keya"], ["arrowleft"]],
@@ -53,6 +65,11 @@ const MovementProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const panStart = useRef<{ x: number; y: number } | null>(null);
+  const chipDrag = useRef<{
+    id: ChipInstId;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
 
   const updateMovement = useCallback(
     (canvas: HTMLCanvasElement) => {
@@ -66,6 +83,41 @@ const MovementProvider = ({ children }: { children: ReactNode }) => {
           movementActions[action as keyof typeof movementActions]();
         }
       }
+
+      const isLeftDrag = mouse.drag.active && mouse.drag.button === "left";
+
+      if (isLeftDrag && !chipDrag.current && !panStart.current) {
+        const start = toWorld(canvas, mouse.drag.startX, mouse.drag.startY);
+        const chip = findChipAt(
+          chipsRef.current,
+          start,
+          defLookupRef.current,
+        );
+
+        if (chip) {
+          chipDrag.current = {
+            id: chip.id,
+            offsetX: chip.x - start.x,
+            offsetY: chip.y - start.y,
+          };
+        }
+      }
+
+      if (chipDrag.current && isLeftDrag) {
+        const current = toWorld(canvas, mouse.position.x, mouse.position.y);
+
+        moveChipRef.current(
+          chipDrag.current.id,
+          current.x + chipDrag.current.offsetX,
+          current.y + chipDrag.current.offsetY,
+        );
+
+        panStart.current = null;
+        canvas.style.cursor = "grabbing";
+        return;
+      }
+
+      chipDrag.current = null;
 
       const isPanning =
         mouse.drag.active &&

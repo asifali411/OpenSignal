@@ -54,6 +54,7 @@ interface ChipsContextValue {
   activeScope: Scope;
   openDef: ChipViewDef | null;
   placeChip: (kind: ChipKind) => Promise<void>;
+  moveChip: (chipId: ChipInstId, x: number, y: number) => void;
   openChip: (defId: ChipDefId) => Promise<void>;
   closeChip: () => Promise<void>;
   connectPin: (pinId: PinId) => Promise<void>;
@@ -65,8 +66,8 @@ interface ChipsContextValue {
 
 const ChipsContext = createContext<ChipsContextValue | null>(null);
 
-const GRID_SIZE = 50;
-const PLACEMENT_STAGGER = 30;
+const GRID_SIZE = 25;
+const PLACEMENT_STAGGER = 10;
 const ROOT_SCOPE: Scope = { type: "root" };
 const EMPTY_VALUES: Record<string, LogicValue> = {};
 
@@ -463,6 +464,31 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       }
     },
     [activeScope, addToast, chips.length, defLookup, setActiveChips, world],
+  );
+
+  const moveChip = useCallback(
+    (chipId: ChipInstId, x: number, y: number) => {
+      const snappedX = snapToGrid(x);
+      const snappedY = snapToGrid(y);
+
+      setActiveChips((previous) => {
+        let changed = false;
+        const next = previous.map((chip) => {
+          if (
+            chip.id !== chipId ||
+            (chip.x === snappedX && chip.y === snappedY)
+          ) {
+            return chip;
+          }
+
+          changed = true;
+          return { ...chip, x: snappedX, y: snappedY };
+        });
+
+        return changed ? next : previous;
+      });
+    },
+    [setActiveChips],
   );
 
   const connectPin = useCallback(
@@ -864,6 +890,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       activeScope,
       openDef,
       placeChip,
+      moveChip,
       openChip,
       closeChip,
       connectPin,
@@ -883,6 +910,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       activeScope,
       openDef,
       placeChip,
+      moveChip,
       openChip,
       closeChip,
       connectPin,

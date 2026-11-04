@@ -111,7 +111,8 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
   ) => {
     ctx.fillStyle = "#7c78a8";
     ctx.strokeStyle = "#7c78a8";
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = 0.1;
+    ctx.lineWidth = 1;
     switch (gridType) {
       case "line":
         drawLineGrid(ctx, canvas);
