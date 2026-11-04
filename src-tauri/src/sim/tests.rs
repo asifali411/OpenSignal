@@ -4,10 +4,10 @@ use uuid::Uuid;
 
 use crate::sim::{
   components::{chip::Chip, circuit::Circuit, net::Net, pin::Pin},
+  evaluation::{settle, MAX_SETTLE_ITERATIONS},
   primitives::{
     chip_kind::ChipKind,
     id::{ChipInstId, NetId, PinId},
-    logic,
     pin_kind::PinDir,
     value::LogicValue,
   },
@@ -46,121 +46,16 @@ fn connect(circuit: &mut Circuit, driver: PinId, sink: PinId) {
   circuit.add_net(net);
 }
 
-fn eval_kind(kind: &ChipKind, inputs: &[LogicValue]) -> Option<LogicValue> {
-  let a = || inputs.first().cloned().unwrap_or(LogicValue::Unknown);
-  let b = || inputs.get(1).cloned().unwrap_or(LogicValue::Unknown);
-  match kind {
-    ChipKind::Nand => Some(logic::nand(&a(), &b())),
-    ChipKind::And => Some(logic::and(&a(), &b())),
-    ChipKind::Or => Some(logic::or(&a(), &b())),
-    ChipKind::Not => Some(logic::not(&a())),
-    ChipKind::Nor => Some(logic::nor(&a(), &b())),
-    ChipKind::Xor => Some(logic::xor(&a(), &b())),
-    ChipKind::Xnor => Some(logic::xnor(&a(), &b())),
-    _ => None,
-  }
-}
-
-fn settle(
+fn settle_values(
   circuit: &mut Circuit,
   source_values: &HashMap<PinId, LogicValue>,
-  max_iterations: usize,
 ) -> HashMap<PinId, LogicValue> {
-  let mut pin_net: HashMap<PinId, NetId> = HashMap::new();
-  for (net_id, net) in &circuit.nets {
-    for pin in net
-      .members
-      .iter()
-      .chain(net.output_pins.iter())
-      .chain(net.input_pins.iter())
-    {
-      pin_net.insert(*pin, *net_id);
-    }
-  }
-
-  let mut pin_values: HashMap<PinId, LogicValue> = circuit
+  settle(circuit, source_values, MAX_SETTLE_ITERATIONS);
+  circuit
     .pins
     .iter()
     .map(|(&id, pin)| (id, pin.value.clone()))
-    .collect();
-
-  for _ in 0..max_iterations {
-    for (pin, value) in source_values {
-      pin_values.insert(*pin, value.clone());
-    }
-
-    for net in circuit.nets.values_mut() {
-      net.resolve(&pin_values);
-    }
-    let net_values: HashMap<NetId, LogicValue> = circuit
-      .nets
-      .iter()
-      .map(|(&id, net)| (id, net.value.clone()))
-      .collect();
-
-    let mut changed = false;
-    let chip_ids: Vec<ChipInstId> = circuit.chips.keys().copied().collect();
-    for chip_id in chip_ids {
-      let kind = circuit.chips[&chip_id].kind.clone();
-      let mut inputs: Vec<Pin> = circuit
-        .pins
-        .values()
-        .filter(|pin| pin.chip == chip_id && matches!(pin.dir, PinDir::In))
-        .cloned()
-        .collect();
-      inputs.sort_by_key(|pin| pin.id.0);
-
-      let input_values: Vec<LogicValue> = inputs
-        .iter()
-        .map(|pin| {
-          if let Some(net_id) = pin_net.get(&pin.id) {
-            net_values
-              .get(net_id)
-              .cloned()
-              .unwrap_or(LogicValue::Unknown)
-          } else {
-            pin_values
-              .get(&pin.id)
-              .cloned()
-              .unwrap_or(LogicValue::Unknown)
-          }
-        })
-        .collect();
-
-      let Some(output) = eval_kind(&kind, &input_values) else {
-        continue;
-      };
-
-      let outputs: Vec<Pin> = circuit
-        .pins
-        .values()
-        .filter(|pin| pin.chip == chip_id && matches!(pin.dir, PinDir::Out))
-        .cloned()
-        .collect();
-      for pin in outputs {
-        let current = pin_values
-          .get(&pin.id)
-          .cloned()
-          .unwrap_or(LogicValue::Unknown);
-        if current != output {
-          pin_values.insert(pin.id, output.clone());
-          changed = true;
-        }
-      }
-    }
-
-    if !changed {
-      break;
-    }
-  }
-
-  for (id, value) in &pin_values {
-    if let Some(pin) = circuit.pins.get_mut(id) {
-      pin.value = value.clone();
-    }
-  }
-
-  pin_values
+    .collect()
 }
 
 #[test]
@@ -177,17 +72,17 @@ fn nand_sr_latch_sets_holds_and_resets() {
   connect(&mut circuit, q, n2_in[1]);
 
   let set = HashMap::from([(s, LogicValue::Bit(false)), (r, LogicValue::Bit(true))]);
-  let values = settle(&mut circuit, &set, 64);
+  let values = settle_values(&mut circuit, &set);
   assert_eq!(values.get(&q), Some(&LogicValue::Bit(true)));
   assert_eq!(values.get(&q_bar), Some(&LogicValue::Bit(false)));
 
   let hold = HashMap::from([(s, LogicValue::Bit(true)), (r, LogicValue::Bit(true))]);
-  let values = settle(&mut circuit, &hold, 64);
+  let values = settle_values(&mut circuit, &hold);
   assert_eq!(values.get(&q), Some(&LogicValue::Bit(true)));
   assert_eq!(values.get(&q_bar), Some(&LogicValue::Bit(false)));
 
   let reset = HashMap::from([(s, LogicValue::Bit(true)), (r, LogicValue::Bit(false))]);
-  let values = settle(&mut circuit, &reset, 64);
+  let values = settle_values(&mut circuit, &reset);
   assert_eq!(values.get(&q), Some(&LogicValue::Bit(false)));
   assert_eq!(values.get(&q_bar), Some(&LogicValue::Bit(true)));
 }
@@ -221,7 +116,7 @@ fn nand_half_adder_truth_table() {
   for a_bit in [false, true] {
     for b_bit in [false, true] {
       let inputs = HashMap::from([(a, LogicValue::Bit(a_bit)), (b, LogicValue::Bit(b_bit))]);
-      let values = settle(&mut circuit, &inputs, 64);
+      let values = settle_values(&mut circuit, &inputs);
       assert_eq!(values.get(&sum), Some(&LogicValue::Bit(a_bit ^ b_bit)));
       assert_eq!(values.get(&carry), Some(&LogicValue::Bit(a_bit && b_bit)));
     }

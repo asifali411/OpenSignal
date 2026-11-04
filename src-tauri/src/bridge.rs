@@ -17,6 +17,7 @@ use crate::{
       pin::Pin,
       wire::Wire,
     },
+    evaluation::{settle, ValueChange},
     primitives::{
       chip_kind::ChipKind,
       id::{ChipDefId, ChipInstId, NetId, PinId, WireId},
@@ -360,51 +361,27 @@ fn set_input(
     events.push(Event::SetPin {
       scope,
       pin_id,
-      value,
+      value: value.clone(),
     });
   }
 
-  let pin_values: HashMap<PinId, LogicValue> = circuit
-    .pins
-    .iter()
-    .map(|(id, pin)| (*id, pin.value.clone()))
-    .collect();
-
-  let net_ids: Vec<NetId> = circuit
-    .nets
-    .values()
-    .filter(|net| net.members.contains(&pin_id))
-    .map(|net| net.id)
-    .collect();
-
-  for net_id in net_ids {
-    let Some(net) = circuit.nets.get_mut(&net_id) else {
-      continue;
-    };
-    let previous_value = net.value.clone();
-    let net_value = net.resolve(&pin_values);
-
-    if net_value != previous_value {
-      events.push(Event::SetNet {
+  let source_values = HashMap::from([(pin_id, value)]);
+  for change in settle(
+    circuit,
+    &source_values,
+    crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+  ) {
+    match change {
+      ValueChange::Pin { pin_id, value } => events.push(Event::SetPin {
+        scope,
+        pin_id,
+        value,
+      }),
+      ValueChange::Net { net_id, value } => events.push(Event::SetNet {
         scope,
         net_id,
-        value: net_value.clone(),
-      });
-    }
-
-    for input_pin in net.input_pins.clone() {
-      let Some(pin) = circuit.pins.get_mut(&input_pin) else {
-        continue;
-      };
-
-      if pin.value != net_value {
-        pin.value = net_value.clone();
-        events.push(Event::SetPin {
-          scope,
-          pin_id: input_pin,
-          value: net_value.clone(),
-        });
-      }
+        value,
+      }),
     }
   }
 
@@ -1069,6 +1046,11 @@ mod tests {
           pin_id: sink_pins[0],
           value: LogicValue::Bit(true),
         },
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: sink_pins[1],
+          value: LogicValue::Bit(false),
+        },
         Event::Ack,
       ]
     );
@@ -1079,6 +1061,10 @@ mod tests {
     assert_eq!(
       simulator.circuit.pins[&sink_pins[0]].value,
       LogicValue::Bit(true)
+    );
+    assert_eq!(
+      simulator.circuit.pins[&sink_pins[1]].value,
+      LogicValue::Bit(false)
     );
   }
 
