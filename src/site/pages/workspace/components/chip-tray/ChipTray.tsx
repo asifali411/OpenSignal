@@ -3,7 +3,7 @@ import styles from "../../Workspace.module.css";
 import { ChipTrayItem, DEFAULT_TRAY_CATEGORIES } from "../../default";
 import { useToast } from "@/site/providers/ToastProvider";
 import { useChips } from "@/sim/render/chips";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 const ChipTray = ({
   openCategoryId,
@@ -14,9 +14,30 @@ const ChipTray = ({
 }) => {
   const trayRef = useRef<HTMLDivElement>(null);
   const { addToast } = useToast();
-  const { placeChip } = useChips();
+  const { defs, placeChip } = useChips();
+
+  const categories = useMemo(
+    () =>
+      DEFAULT_TRAY_CATEGORIES.map((category) =>
+        category.id === "my-chips"
+          ? {
+              ...category,
+              items: defs.map((def) => ({
+                name: def.name,
+                defId: def.id,
+              })),
+            }
+          : category,
+      ),
+    [defs],
+  );
 
   const handleItemSelect = (_categoryLabel: string, item: ChipTrayItem) => {
+    if (item.defId) {
+      void placeChip({ custom: item.defId });
+      return;
+    }
+
     if (!item.kind) {
       addToast(`${item.name} is not available yet`, { variant: "info" });
       return;
@@ -54,7 +75,7 @@ const ChipTray = ({
       <button type="button" className={styles.chipTray__categoryBtn}>
         <MoreHorizontal />
       </button>
-      {DEFAULT_TRAY_CATEGORIES.map((category) => {
+      {categories.map((category) => {
         const isOpen = openCategoryId === category.id;
 
         return (
@@ -68,7 +89,7 @@ const ChipTray = ({
                 ) : (
                   category.items.map((item) => (
                     <button
-                      key={item.name}
+                      key={item.defId ?? item.name}
                       type="button"
                       role="menuitem"
                       className={styles.chipTray__dropdownItem}

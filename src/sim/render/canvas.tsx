@@ -3,7 +3,13 @@ import type { Grid } from "../../types/canvas";
 import type { LogicValue, PinId } from "../../types/protocol";
 import type { ChipViewInst, WireView } from "../../types/view";
 import type { Point } from "../../types/world";
-import { chipLayout, findPinAnchor, pinAnchor } from "./chip-layout";
+import {
+  buildChipDefLookup,
+  chipLayout,
+  findPinAnchor,
+  pinAnchor,
+} from "./chip-layout";
+import { useChips } from "./chips";
 import { useWorld } from "./world";
 
 interface CanvasContextValue {
@@ -87,6 +93,8 @@ const drawPin = (
 
 const CanvasProvider = ({ children }: { children: ReactNode }) => {
   const { world, toScreen } = useWorld();
+  const { defs } = useChips();
+  const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
 
   const clearCanvas = (
     ctx: CanvasRenderingContext2D,
@@ -196,7 +204,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     const zoom = world.camera.zoom;
 
     for (const chip of chips) {
-      const layout = chipLayout(chip.kind);
+      const layout = chipLayout(chip.kind, defLookup);
       const outputPin = chip.pins.find(
         (pin) => pin.dir === "Out" || pin.dir === "InOut",
       );
@@ -233,7 +241,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       const pinRadius = Math.max(2, 5 * zoom);
 
       for (const pin of chip.pins) {
-        const anchor = pinAnchor(chip, pin);
+        const anchor = pinAnchor(chip, pin, defLookup);
         const screen = toScreen(canvas, anchor.x, anchor.y);
         drawPin(ctx, screen.x, screen.y, pinRadius, pinValues[pin.id]);
       }
@@ -256,8 +264,8 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     ctx.lineWidth = Math.max(1, 2 * zoom);
 
     for (const wire of wires) {
-      const start = findPinAnchor(chips, wire.fromPin);
-      const end = findPinAnchor(chips, wire.toPin);
+      const start = findPinAnchor(chips, wire.fromPin, defLookup);
+      const end = findPinAnchor(chips, wire.toPin, defLookup);
 
       if (!start || !end) {
         continue;
@@ -276,7 +284,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     }
 
     if (pendingPinId && previewEnd) {
-      const start = findPinAnchor(chips, pendingPinId);
+      const start = findPinAnchor(chips, pendingPinId, defLookup);
 
       if (start) {
         const startScreen = toScreen(canvas, start.x, start.y);
@@ -301,7 +309,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       drawChips,
       drawWires,
     }),
-    [clearCanvas, drawBackground, drawChips, drawWires],
+    [clearCanvas, drawBackground, drawChips, drawWires, defLookup],
   );
 
   return (

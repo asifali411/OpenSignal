@@ -1,9 +1,10 @@
-import type { ChipKind } from "@/types/protocol";
+import type { ChipDefId, ChipKind } from "@/types/protocol";
 
 type ChipTrayItem = {
   name: string;
   description?: string;
   kind?: ChipKind;
+  defId?: ChipDefId;
 };
 
 type ChipTrayCategory = {

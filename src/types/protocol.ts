@@ -74,6 +74,7 @@ type Command =
 type RejectReason =
   | { type: "unknown_scope"; scope: Scope }
   | { type: "unknown_chip"; chipId: ChipInstId }
+  | { type: "unknown_def"; defId: ChipDefId }
   | { type: "unknown_pin"; pinId: PinId }
   | { type: "unknown_wire"; wireId: WireId }
   | { type: "duplicate_chip"; chipId: ChipInstId }

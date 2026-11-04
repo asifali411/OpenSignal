@@ -34,7 +34,12 @@ import {
   setVisibleScopes,
   submitCommands,
 } from "../bridge";
-import { chipLayout, findPinById } from "./chip-layout";
+import {
+  buildChipDefLookup,
+  chipLayout,
+  findPinById,
+  type ChipDefLookup,
+} from "./chip-layout";
 import { useWorld } from "./world";
 
 interface ChipsContextValue {
@@ -62,7 +67,10 @@ const ROOT_SCOPE: Scope = { type: "root" };
 const snapToGrid = (value: number) =>
   Math.round(value / GRID_SIZE) * GRID_SIZE;
 
-const computeBounds = (chips: ChipViewInst[]): ViewBounds => {
+const computeBounds = (
+  chips: ChipViewInst[],
+  defs?: ChipDefLookup,
+): ViewBounds => {
   if (chips.length === 0) {
     return { x: 0, y: 0, width: 0, height: 0 };
   }
@@ -73,7 +81,7 @@ const computeBounds = (chips: ChipViewInst[]): ViewBounds => {
   let maxY = Number.NEGATIVE_INFINITY;
 
   for (const chip of chips) {
-    const layout = chipLayout(chip.kind);
+    const layout = chipLayout(chip.kind, defs);
     minX = Math.min(minX, chip.x - layout.width / 2);
     minY = Math.min(minY, chip.y - layout.height / 2);
     maxX = Math.max(maxX, chip.x + layout.width / 2);
@@ -83,7 +91,20 @@ const computeBounds = (chips: ChipViewInst[]): ViewBounds => {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 };
 
-const buildPins = (kind: ChipKind): ViewPin[] => {
+const buildPins = (kind: ChipKind, defs?: ChipDefLookup): ViewPin[] => {
+  if (typeof kind !== "string") {
+    const def = defs?.get(kind.custom);
+
+    if (!def) {
+      return [];
+    }
+
+    return def.pins.map((pin) => ({
+      id: crypto.randomUUID(),
+      dir: pin.dir,
+    }));
+  }
+
   const layout = chipLayout(kind);
   const inputs: ViewPin[] = Array.from({ length: layout.inputs }, () => ({
     id: crypto.randomUUID(),
@@ -103,6 +124,8 @@ const describeRejection = (reason: RejectReason): string => {
       return "A chip with this ID already exists";
     case "duplicate_wire":
       return "A wire with this ID already exists";
+    case "unknown_def":
+      return "That chip definition no longer exists";
     case "unknown_pin":
       return "That pin no longer exists";
     case "unknown_wire":
@@ -132,6 +155,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const [pendingPinId, setPendingPinId] = useState<PinId | null>(null);
   const { world } = useWorld();
   const { addToast } = useToast();
+  const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
 
   useEffect(() => {
     let disposed = false;
@@ -257,8 +281,16 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
 
   const placeChip = useCallback(
     async (kind: ChipKind) => {
+      const pins = buildPins(kind, defLookup);
+
+      if (pins.length === 0) {
+        addToast("That chip definition no longer exists", {
+          variant: "error",
+        });
+        return;
+      }
+
       const chipId = crypto.randomUUID();
-      const pins = buildPins(kind);
       const stagger = (chips.length % 5) * PLACEMENT_STAGGER;
       const x = snapToGrid(world.camera.x + stagger);
       const y = snapToGrid(world.camera.y + stagger);
@@ -298,7 +330,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         addToast("Failed to place chip", { variant: "error" });
       }
     },
-    [addToast, chips.length, world],
+    [addToast, chips.length, defLookup, world],
   );
 
   const connectPin = useCallback(
@@ -563,7 +595,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
             wires: wires
               .filter((wire) => !wire.pending)
               .map((wire) => ({ ...wire })),
-            bounds: computeBounds(chips),
+            bounds: computeBounds(chips, defLookup),
           },
         };
 
@@ -579,7 +611,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         return null;
       }
     },
-    [addToast, chips, wires],
+    [addToast, chips, defLookup, wires],
   );
 
   const value = useMemo<ChipsContextValue>(

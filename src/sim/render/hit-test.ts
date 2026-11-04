@@ -1,6 +1,11 @@
 import type { ChipViewInst, ViewPin, WireView } from "@/types/view";
 import type { Point } from "@/types/world";
-import { chipLayout, findPinAnchor, pinAnchor } from "./chip-layout";
+import {
+  chipLayout,
+  findPinAnchor,
+  pinAnchor,
+  type ChipDefLookup,
+} from "./chip-layout";
 
 type PinHit = {
   chip: ChipViewInst;
@@ -35,13 +40,14 @@ const findPinAt = (
   chips: ChipViewInst[],
   point: Point,
   radius: number,
+  defs?: ChipDefLookup,
 ): PinHit | null => {
   let closest: PinHit | null = null;
   let closestDistance = radius;
 
   for (const chip of chips) {
     for (const pin of chip.pins) {
-      const anchor = pinAnchor(chip, pin);
+      const anchor = pinAnchor(chip, pin, defs);
       const pinDistance = distance(point, anchor);
 
       if (pinDistance <= closestDistance) {
@@ -57,10 +63,11 @@ const findPinAt = (
 const findChipAt = (
   chips: ChipViewInst[],
   point: Point,
+  defs?: ChipDefLookup,
 ): ChipViewInst | null => {
   for (let index = chips.length - 1; index >= 0; index -= 1) {
     const chip = chips[index];
-    const layout = chipLayout(chip.kind);
+    const layout = chipLayout(chip.kind, defs);
     const left = chip.x - layout.width / 2;
     const top = chip.y - layout.height / 2;
 
@@ -82,13 +89,14 @@ const findWireAt = (
   wires: WireView[],
   point: Point,
   radius: number,
+  defs?: ChipDefLookup,
 ): WireView | null => {
   let closest: WireView | null = null;
   let closestDistance = radius;
 
   for (const wire of wires) {
-    const start = findPinAnchor(chips, wire.fromPin);
-    const end = findPinAnchor(chips, wire.toPin);
+    const start = findPinAnchor(chips, wire.fromPin, defs);
+    const end = findPinAnchor(chips, wire.toPin, defs);
 
     if (!start || !end) {
       continue;

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::sim::primitives::pin_kind::PinDir;
+use crate::sim::primitives::{id::ChipDefId, pin_kind::PinDir};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -14,7 +14,7 @@ pub enum ChipKind {
   Nor,
   Xor,
   Xnor,
-  Custom(String),
+  Custom(ChipDefId),
 }
 
 impl ChipKind {

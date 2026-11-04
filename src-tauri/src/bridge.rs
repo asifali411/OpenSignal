@@ -138,10 +138,22 @@ fn add_chip(
 ) -> Result<Vec<Event>, RejectReason> {
   ensure_root(scope, "chips can only be added to the root scope for now")?;
 
-  let Some(expected_dirs) = kind.pin_dirs() else {
-    return Err(RejectReason::NotSupported {
-      detail: "custom chips are not supported yet".to_string(),
-    });
+  let expected_dirs = match kind.pin_dirs() {
+    Some(dirs) => dirs,
+    None => match &kind {
+      ChipKind::Custom(def_id) => simulator
+        .get_def(*def_id)
+        .ok_or(RejectReason::UnknownDef { def_id: *def_id })?
+        .pins
+        .iter()
+        .map(|pin| pin.dir.clone())
+        .collect(),
+      _ => {
+        return Err(RejectReason::NotSupported {
+          detail: "pin layout is not available for this chip".to_string(),
+        })
+      }
+    },
   };
 
   if pins.len() != expected_dirs.len()
@@ -168,7 +180,16 @@ fn add_chip(
     });
   }
 
-  simulator.circuit.add_chip(Chip::new(chip_id, kind.clone()));
+  let mut chip = Chip::new(chip_id, kind.clone());
+
+  if let ChipKind::Custom(def_id) = &kind {
+    if let Some(def) = simulator.get_def(*def_id) {
+      chip.name = Some(def.name.clone());
+      chip.delay_ticks = def.delay_ticks;
+    }
+  }
+
+  simulator.circuit.add_chip(chip);
   for pin in pins {
     simulator
       .circuit
@@ -632,6 +653,135 @@ mod tests {
     );
     assert_eq!(simulator.circuit.chips[&chip_id].kind, ChipKind::Nand);
     assert_eq!(simulator.circuit.pins.len(), pin_count);
+  }
+
+  fn custom_def(name: &str, dirs: &[PinDir]) -> ChipDefLogic {
+    ChipDefLogic {
+      id: ChipDefId(Uuid::new_v4()),
+      name: name.to_string(),
+      is_primitive: false,
+      delay_ticks: 1,
+      pins: dirs
+        .iter()
+        .map(|dir| PinDefLogic {
+          id: PinId(Uuid::new_v4()),
+          name: None,
+          dir: dir.clone(),
+          width: 1,
+        })
+        .collect(),
+      circuit: crate::sim::components::circuit::Circuit::new(),
+    }
+  }
+
+  fn custom_pin_specs(dirs: &[PinDir]) -> Vec<PinSpec> {
+    dirs
+      .iter()
+      .map(|dir| PinSpec {
+        id: PinId(Uuid::new_v4()),
+        dir: dir.clone(),
+      })
+      .collect()
+  }
+
+  #[test]
+  fn add_custom_chip_uses_definition_pins() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let dirs = [PinDir::In, PinDir::Out];
+    let def = custom_def("Latch", &dirs);
+    let def_id = def.id;
+    simulator.add_def(def);
+
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::AddChip {
+        scope: Scope::Root,
+        chip_id,
+        kind: ChipKind::Custom(def_id),
+        pins: custom_pin_specs(&dirs),
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::ChipAdded {
+          scope: Scope::Root,
+          chip_id,
+          kind: ChipKind::Custom(def_id),
+        },
+        Event::Ack,
+      ]
+    );
+    let chip = &simulator.circuit.chips[&chip_id];
+    assert_eq!(chip.name.as_deref(), Some("Latch"));
+    assert_eq!(chip.delay_ticks, 1);
+    assert_eq!(simulator.circuit.pins.len(), dirs.len());
+  }
+
+  #[test]
+  fn add_custom_chip_with_unknown_definition_is_rejected() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let def_id = ChipDefId(Uuid::new_v4());
+    let dirs = [PinDir::In, PinDir::Out];
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::AddChip {
+        scope: Scope::Root,
+        chip_id: ChipInstId(Uuid::new_v4()),
+        kind: ChipKind::Custom(def_id),
+        pins: custom_pin_specs(&dirs),
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::Rejected {
+          seq: 0,
+          reason: RejectReason::UnknownDef { def_id },
+        },
+        Event::Ack,
+      ]
+    );
+  }
+
+  #[test]
+  fn add_custom_chip_with_mismatched_pins_is_rejected() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let def = custom_def("Latch", &[PinDir::In, PinDir::Out]);
+    let def_id = def.id;
+    simulator.add_def(def);
+    let batch = CommandBatch::new(
+      1,
+      0,
+      vec![Command::AddChip {
+        scope: Scope::Root,
+        chip_id: ChipInstId(Uuid::new_v4()),
+        kind: ChipKind::Custom(def_id),
+        pins: custom_pin_specs(&[PinDir::Out, PinDir::In]),
+      }],
+    );
+
+    let events = handle_batch(&batch, &mut subscriptions, &mut simulator);
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::NotSupported { .. },
+        ..
+      })
+    ));
   }
 
   #[test]

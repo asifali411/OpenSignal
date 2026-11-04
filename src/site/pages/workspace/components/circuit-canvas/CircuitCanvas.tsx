@@ -9,6 +9,7 @@ import { useMovement } from "@/sim/actions/movement";
 import { useChips } from "@/sim/render/chips";
 import { useWorld } from "@/sim/render/world";
 import { findChipAt, findPinAt, findWireAt } from "@/sim/render/hit-test";
+import { buildChipDefLookup } from "@/sim/render/chip-layout";
 
 const CircuitCanvas = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -20,6 +21,7 @@ const CircuitCanvas = () => {
   const {
     chips,
     wires,
+    defs,
     pinValues,
     pendingPinId,
     connectPin,
@@ -28,6 +30,7 @@ const CircuitCanvas = () => {
   } = useChips();
   const chipsRef = useRef(chips);
   const wiresRef = useRef(wires);
+  const defsRef = useRef(buildChipDefLookup(defs));
   const pinValuesRef = useRef(pinValues);
   const pendingPinIdRef = useRef(pendingPinId);
   const connectPinRef = useRef(connectPin);
@@ -35,6 +38,7 @@ const CircuitCanvas = () => {
   const toggleInputRef = useRef(toggleInput);
   chipsRef.current = chips;
   wiresRef.current = wires;
+  defsRef.current = buildChipDefLookup(defs);
   pinValuesRef.current = pinValues;
   pendingPinIdRef.current = pendingPinId;
   connectPinRef.current = connectPin;
@@ -98,7 +102,12 @@ const CircuitCanvas = () => {
 
       const point = toWorld(canvas, x, y);
       const zoom = world.camera.zoom;
-      const pinHit = findPinAt(chipsRef.current, point, 10 / zoom);
+      const pinHit = findPinAt(
+        chipsRef.current,
+        point,
+        10 / zoom,
+        defsRef.current,
+      );
 
       if (pinHit) {
         void connectPinRef.current(pinHit.pin.id);
@@ -110,6 +119,7 @@ const CircuitCanvas = () => {
         wiresRef.current,
         point,
         6 / zoom,
+        defsRef.current,
       );
 
       if (wireHit) {
@@ -117,7 +127,7 @@ const CircuitCanvas = () => {
         return;
       }
 
-      const chipHit = findChipAt(chipsRef.current, point);
+      const chipHit = findChipAt(chipsRef.current, point, defsRef.current);
 
       if (chipHit && chipHit.kind === "in1") {
         void toggleInputRef.current(chipHit.id);

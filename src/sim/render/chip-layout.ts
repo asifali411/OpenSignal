@@ -1,5 +1,5 @@
-import type { ChipKind, PinId } from "@/types/protocol";
-import type { ChipViewInst, ViewPin } from "@/types/view";
+import type { ChipDefId, ChipKind, PinId } from "@/types/protocol";
+import type { ChipViewDef, ChipViewInst, ViewPin } from "@/types/view";
 import type { Point } from "@/types/world";
 
 type ChipLayout = {
@@ -9,6 +9,11 @@ type ChipLayout = {
   inputs: number;
   outputs: number;
 };
+
+type ChipDefLookup = ReadonlyMap<ChipDefId, ChipViewDef>;
+
+const buildChipDefLookup = (defs: ChipViewDef[]): ChipDefLookup =>
+  new Map(defs.map((def) => [def.id, def]));
 
 const CHIP_LAYOUTS: Record<string, ChipLayout> = {
   and: { label: "AND", width: 110, height: 80, inputs: 2, outputs: 1 },
@@ -30,16 +35,38 @@ const FALLBACK_LAYOUT: ChipLayout = {
   outputs: 1,
 };
 
-const chipLayout = (kind: ChipKind): ChipLayout => {
+const customLayout = (def: ChipViewDef): ChipLayout => {
+  const inputs = def.pins.filter((pin) => pin.dir === "In").length;
+  const outputs = def.pins.filter(
+    (pin) => pin.dir === "Out" || pin.dir === "InOut",
+  ).length;
+  const rows = Math.max(inputs, outputs, 1);
+
+  return {
+    label: def.name,
+    width: Math.max(110, def.name.length * 9 + 48),
+    height: Math.max(60, rows * 24 + 28),
+    inputs,
+    outputs,
+  };
+};
+
+const chipLayout = (kind: ChipKind, defs?: ChipDefLookup): ChipLayout => {
   if (typeof kind === "string") {
     return CHIP_LAYOUTS[kind] ?? FALLBACK_LAYOUT;
   }
 
-  return FALLBACK_LAYOUT;
+  const def = defs?.get(kind.custom);
+
+  return def ? customLayout(def) : FALLBACK_LAYOUT;
 };
 
-const pinAnchor = (chip: ChipViewInst, pin: ViewPin): Point => {
-  const layout = chipLayout(chip.kind);
+const pinAnchor = (
+  chip: ChipViewInst,
+  pin: ViewPin,
+  defs?: ChipDefLookup,
+): Point => {
+  const layout = chipLayout(chip.kind, defs);
   const left = chip.x - layout.width / 2;
   const top = chip.y - layout.height / 2;
   const isOutput = pin.dir === "Out" || pin.dir === "InOut";
@@ -71,12 +98,16 @@ const findPinById = (
   return null;
 };
 
-const findPinAnchor = (chips: ChipViewInst[], pinId: PinId): Point | null => {
+const findPinAnchor = (
+  chips: ChipViewInst[],
+  pinId: PinId,
+  defs?: ChipDefLookup,
+): Point | null => {
   for (const chip of chips) {
     const pin = chip.pins.find((candidate) => candidate.id === pinId);
 
     if (pin) {
-      return pinAnchor(chip, pin);
+      return pinAnchor(chip, pin, defs);
     }
   }
 
@@ -88,5 +119,8 @@ export {
   pinAnchor,
   findPinById,
   findPinAnchor,
+  buildChipDefLookup,
+  customLayout,
   type ChipLayout,
+  type ChipDefLookup,
 };

@@ -177,6 +177,7 @@ impl Event {
 pub enum RejectReason {
   UnknownScope { scope: Scope },
   UnknownChip { chip_id: ChipInstId },
+  UnknownDef { def_id: ChipDefId },
   UnknownPin { pin_id: PinId },
   UnknownWire { wire_id: WireId },
   DuplicateChip { chip_id: ChipInstId },
