@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useContext, useMemo } from "react";
 import type { Grid } from "../../types/canvas";
 import type { LogicValue, PinId } from "../../types/protocol";
-import type { ChipViewInst, WireView } from "../../types/view";
+import type { ChipViewInst, ViewColor, WireView } from "../../types/view";
 import type { Point } from "../../types/world";
 import {
   buildChipDefLookup,
@@ -64,6 +64,16 @@ const roundedRect = (
   ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
 };
+
+const toCssColor = ({ red, green, blue, alpha }: ViewColor) =>
+  `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+
+const lighten = (color: ViewColor, amount: number): ViewColor => ({
+  red: Math.round(color.red + (255 - color.red) * amount),
+  green: Math.round(color.green + (255 - color.green) * amount),
+  blue: Math.round(color.blue + (255 - color.blue) * amount),
+  alpha: color.alpha,
+});
 
 const valueColor = (value: LogicValue | undefined) => {
   if (value === undefined || value === "Unknown") {
@@ -231,14 +241,15 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
 
       ctx.beginPath();
       roundedRect(ctx, topLeft.x, topLeft.y, width, height, radius);
-      ctx.fillStyle =
-        chip.kind === "in1" && isHigh ? "#4f7d63" : "#3d3b55";
+      ctx.fillStyle = toCssColor(
+        chip.kind === "in1" && isHigh ? lighten(chip.color, 0.25) : chip.color,
+      );
       ctx.fill();
       ctx.lineWidth = Math.max(1, 2 * zoom);
       ctx.strokeStyle = "#55526f";
       ctx.stroke();
 
-      ctx.fillStyle = "#f2f0f8";
+      ctx.fillStyle = "#2c2a40";
       ctx.font = `${Math.max(10, 14 * zoom)}px Lexend, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";

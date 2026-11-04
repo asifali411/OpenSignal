@@ -25,10 +25,12 @@ import type {
   ChipViewDef,
   ChipViewInst,
   ViewBounds,
+  ViewColor,
   ViewPin,
   WireView,
 } from "@/types/view";
 import { useToast } from "@/site/providers/ToastProvider";
+import colorFromString from "@/const/color-theme";
 import {
   getSubscriptions,
   onSimEvents,
@@ -70,6 +72,22 @@ const GRID_SIZE = 25;
 const PLACEMENT_STAGGER = 10;
 const ROOT_SCOPE: Scope = { type: "root" };
 const EMPTY_VALUES: Record<string, LogicValue> = {};
+
+const colorFromKey = (key: string): ViewColor => {
+  const [red, green, blue] = colorFromString(key);
+
+  return { red, green, blue, alpha: 1 };
+};
+
+const chipColor = (kind: ChipKind, defs: ChipDefLookup): ViewColor => {
+  if (typeof kind !== "string") {
+    const def = defs.get(kind.custom);
+
+    return def ? { ...def.color } : colorFromKey(kind.custom);
+  }
+
+  return colorFromKey(kind);
+};
 
 type ScopeValues = Record<string, Record<string, LogicValue>>;
 
@@ -424,6 +442,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       const stagger = (chips.length % 5) * PLACEMENT_STAGGER;
       const x = snapToGrid(world.camera.x + stagger);
       const y = snapToGrid(world.camera.y + stagger);
+      const color = chipColor(kind, defLookup);
 
       try {
         const batch = await submitCommands([
@@ -456,7 +475,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
 
         setActiveChips((previous) => [
           ...previous,
-          { id: chipId, kind, x, y, pins },
+          { id: chipId, kind, x, y, color, pins },
         ]);
       } catch (error) {
         console.error("Failed to place chip:", error);
@@ -849,7 +868,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           id: saved.defId,
           name: saved.name,
           isPrimitive: false,
-          color: "#5b8def",
+          color: colorFromKey(trimmed),
           pins: saved.pins.map((pin) => ({ id: pin.id, dir: pin.dir })),
           layout: {
             instances: rootChips.map((chip) => ({

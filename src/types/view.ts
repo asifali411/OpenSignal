@@ -12,11 +12,19 @@ type ViewPin = {
   dir: PinDir;
 };
 
+type ViewColor = {
+  red: number;
+  green: number;
+  blue: number;
+  alpha: number;
+};
+
 type ChipViewInst = {
   id: ChipInstId;
   kind: ChipKind;
   x: number;
   y: number;
+  color: ViewColor;
   pins: ViewPin[];
 };
 
@@ -38,7 +46,7 @@ type ChipViewDef = {
   id: ChipDefId;
   name: string;
   isPrimitive: boolean;
-  color: string;
+  color: ViewColor;
   pins: ViewPin[];
   layout: {
     instances: ChipViewInst[];
@@ -49,6 +57,7 @@ type ChipViewDef = {
 
 export {
   type ViewPin,
+  type ViewColor,
   type ChipViewInst,
   type WireView,
   type ViewBounds,
