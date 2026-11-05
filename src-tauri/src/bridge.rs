@@ -157,6 +157,30 @@ fn scope_circuit_mut(
   }
 }
 
+fn def_depends_on(
+  defs: &HashMap<ChipDefId, ChipDefLogic>,
+  def_id: ChipDefId,
+  target: ChipDefId,
+  visited: &mut HashSet<ChipDefId>,
+) -> bool {
+  if def_id == target {
+    return true;
+  }
+
+  if !visited.insert(def_id) {
+    return false;
+  }
+
+  let Some(def) = defs.get(&def_id) else {
+    return false;
+  };
+
+  def.circuit.chips.values().any(|chip| match &chip.kind {
+    ChipKind::Custom(dependency) => def_depends_on(defs, *dependency, target, visited),
+    _ => false,
+  })
+}
+
 fn value_change_events(scope: Scope, changes: Vec<ValueChange>) -> Vec<Event> {
   changes
     .into_iter()
@@ -195,13 +219,25 @@ fn add_chip(
   let expected_dirs = match kind.pin_dirs() {
     Some(dirs) => dirs,
     None => match &kind {
-      ChipKind::Custom(def_id) => simulator
-        .get_def(*def_id)
-        .ok_or(RejectReason::UnknownDef { def_id: *def_id })?
-        .pins
-        .iter()
-        .map(|pin| pin.dir.clone())
-        .collect(),
+      ChipKind::Custom(def_id) => {
+        if let Scope::Chip {
+          def_id: parent_def_id,
+        } = scope
+        {
+          let mut visited = HashSet::new();
+          if def_depends_on(&simulator.defs, *def_id, parent_def_id, &mut visited) {
+            return Err(RejectReason::DefinitionCycle { def_id: *def_id });
+          }
+        }
+
+        simulator
+          .get_def(*def_id)
+          .ok_or(RejectReason::UnknownDef { def_id: *def_id })?
+          .pins
+          .iter()
+          .map(|pin| pin.dir.clone())
+          .collect()
+      }
       _ => {
         return Err(RejectReason::NotSupported {
           detail: "pin layout is not available for this chip".to_string(),
@@ -229,6 +265,7 @@ fn add_chip(
     _ => (None, 0),
   };
 
+  let defs = simulator.defs.clone();
   let circuit = scope_circuit_mut(simulator, scope)?;
 
   if circuit.chips.contains_key(&chip_id) {
@@ -244,6 +281,7 @@ fn add_chip(
   let mut chip = Chip::new(chip_id, kind.clone());
   chip.name = def_name;
   chip.delay_ticks = def_delay;
+  chip.pin_order = pins.iter().map(|pin| pin.id).collect();
   circuit.add_chip(chip);
 
   let mut pin_ids = Vec::with_capacity(pins.len());
@@ -256,6 +294,7 @@ fn add_chip(
 
   settle(
     circuit,
+    &defs,
     &HashMap::new(),
     crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
   );
@@ -289,6 +328,7 @@ fn connect(
   from_pin: PinId,
   to_pin: PinId,
 ) -> Result<Vec<Event>, RejectReason> {
+  let defs = simulator.defs.clone();
   let circuit = scope_circuit_mut(simulator, scope)?;
 
   if circuit.wires.contains_key(&wire_id) {
@@ -348,6 +388,7 @@ fn connect(
     scope,
     settle(
       circuit,
+      &defs,
       &HashMap::new(),
       crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
     ),
@@ -378,6 +419,7 @@ fn set_input(
   pin_id: PinId,
   value: LogicValue,
 ) -> Result<Vec<Event>, RejectReason> {
+  let defs = simulator.defs.clone();
   let circuit = scope_circuit_mut(simulator, scope)?;
 
   let pin = circuit
@@ -423,6 +465,7 @@ fn set_input(
     scope,
     settle(
       circuit,
+      &defs,
       &source_values,
       crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
     ),
@@ -1593,5 +1636,244 @@ mod tests {
       })
     ));
     assert!(simulator.defs.is_empty());
+  }
+
+  fn wire(circuit: &mut Circuit, from: PinId, to: PinId) {
+    circuit.add_wire(Wire::new(WireId(Uuid::new_v4()), from, to));
+  }
+
+  fn boundary_chip(circuit: &mut Circuit, kind: ChipKind, dir: PinDir) -> PinId {
+    let chip_id = ChipInstId(Uuid::new_v4());
+    circuit.add_chip(Chip::new(chip_id, kind));
+    let pin_id = PinId(Uuid::new_v4());
+    let mut pin = Pin::new(pin_id, dir, chip_id);
+    pin.value = LogicValue::Bit(false);
+    circuit.add_pin(pin);
+    pin_id
+  }
+
+  fn inverter_def() -> ChipDefLogic {
+    let mut circuit = Circuit::new();
+    let input_pin = boundary_chip(&mut circuit, ChipKind::In1, PinDir::Out);
+
+    let not_chip = ChipInstId(Uuid::new_v4());
+    circuit.add_chip(Chip::new(not_chip, ChipKind::Not));
+    let not_in = PinId(Uuid::new_v4());
+    let not_out = PinId(Uuid::new_v4());
+    circuit.add_pin(Pin::new(not_in, PinDir::In, not_chip));
+    circuit.add_pin(Pin::new(not_out, PinDir::Out, not_chip));
+
+    let output_pin = boundary_chip(&mut circuit, ChipKind::Out1, PinDir::In);
+
+    wire(&mut circuit, input_pin, not_in);
+    wire(&mut circuit, not_out, output_pin);
+    circuit.rebuild_nets();
+
+    ChipDefLogic {
+      id: ChipDefId(Uuid::new_v4()),
+      name: "inverter".to_string(),
+      is_primitive: false,
+      delay_ticks: 0,
+      pins: vec![
+        PinDefLogic {
+          id: input_pin,
+          name: None,
+          dir: PinDir::In,
+          width: 1,
+        },
+        PinDefLogic {
+          id: output_pin,
+          name: None,
+          dir: PinDir::Out,
+          width: 1,
+        },
+      ],
+      circuit,
+    }
+  }
+
+  fn wrapper_def(inner_def_id: ChipDefId) -> ChipDefLogic {
+    let mut circuit = Circuit::new();
+    let input_pin = boundary_chip(&mut circuit, ChipKind::In1, PinDir::Out);
+
+    let inner_chip = ChipInstId(Uuid::new_v4());
+    let inner_in = PinId(Uuid::new_v4());
+    let inner_out = PinId(Uuid::new_v4());
+    let mut chip = Chip::new(inner_chip, ChipKind::Custom(inner_def_id));
+    chip.pin_order = vec![inner_in, inner_out];
+    circuit.add_chip(chip);
+    circuit.add_pin(Pin::new(inner_in, PinDir::In, inner_chip));
+    circuit.add_pin(Pin::new(inner_out, PinDir::Out, inner_chip));
+
+    let output_pin = boundary_chip(&mut circuit, ChipKind::Out1, PinDir::In);
+
+    wire(&mut circuit, input_pin, inner_in);
+    wire(&mut circuit, inner_out, output_pin);
+    circuit.rebuild_nets();
+
+    ChipDefLogic {
+      id: ChipDefId(Uuid::new_v4()),
+      name: "double inverter".to_string(),
+      is_primitive: false,
+      delay_ticks: 0,
+      pins: vec![
+        PinDefLogic {
+          id: input_pin,
+          name: None,
+          dir: PinDir::In,
+          width: 1,
+        },
+        PinDefLogic {
+          id: output_pin,
+          name: None,
+          dir: PinDir::Out,
+          width: 1,
+        },
+      ],
+      circuit,
+    }
+  }
+
+  fn place_custom(simulator: &mut Simulator, def_id: ChipDefId, dirs: &[PinDir]) -> Vec<PinId> {
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let pins = custom_pin_specs(dirs);
+    add_chip(
+      simulator,
+      Scope::Root,
+      chip_id,
+      ChipKind::Custom(def_id),
+      &pins,
+    )
+    .expect("custom chip should be accepted");
+    pins.into_iter().map(|pin| pin.id).collect()
+  }
+
+  #[test]
+  fn nested_custom_chips_evaluate_recursively() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+
+    let inverter = inverter_def();
+    let inverter_id = inverter.id;
+    simulator.add_def(inverter);
+
+    let wrapper = wrapper_def(inverter_id);
+    let wrapper_id = wrapper.id;
+    simulator.add_def(wrapper);
+
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+    let output_pins = setup_chip(&mut simulator, ChipKind::Out1);
+    let custom_pins = place_custom(&mut simulator, wrapper_id, &[PinDir::In, PinDir::Out]);
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: WireId(Uuid::new_v4()),
+            from_pin: input_pins[0],
+            to_pin: custom_pins[0],
+          },
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: WireId(Uuid::new_v4()),
+            from_pin: custom_pins[1],
+            to_pin: output_pins[0],
+          },
+        ],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    handle_batch(
+      &CommandBatch::new(
+        2,
+        2,
+        vec![Command::SetInput {
+          scope: Scope::Root,
+          pin_id: input_pins[0],
+          value: LogicValue::Bit(true),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      simulator.circuit.pins[&output_pins[0]].value,
+      LogicValue::Bit(false)
+    );
+
+    handle_batch(
+      &CommandBatch::new(
+        3,
+        3,
+        vec![Command::SetInput {
+          scope: Scope::Root,
+          pin_id: input_pins[0],
+          value: LogicValue::Bit(false),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      simulator.circuit.pins[&output_pins[0]].value,
+      LogicValue::Bit(true)
+    );
+  }
+
+  #[test]
+  fn adding_a_chip_inside_itself_is_rejected() {
+    let mut simulator = Simulator::new();
+    let def = custom_def("Self", &[PinDir::In, PinDir::Out]);
+    let def_id = def.id;
+    simulator.add_def(def);
+
+    let result = add_chip(
+      &mut simulator,
+      Scope::Chip { def_id },
+      ChipInstId(Uuid::new_v4()),
+      ChipKind::Custom(def_id),
+      &custom_pin_specs(&[PinDir::In, PinDir::Out]),
+    );
+
+    assert!(matches!(
+      result,
+      Err(RejectReason::DefinitionCycle { def_id: cycle }) if cycle == def_id
+    ));
+  }
+
+  #[test]
+  fn adding_a_chip_that_indirectly_contains_it_is_rejected() {
+    let mut simulator = Simulator::new();
+    let def_b = custom_def("B", &[]);
+    let def_b_id = def_b.id;
+    simulator.add_def(def_b);
+
+    let mut def_a = custom_def("A", &[]);
+    def_a.circuit.add_chip(Chip::new(
+      ChipInstId(Uuid::new_v4()),
+      ChipKind::Custom(def_b_id),
+    ));
+    let def_a_id = def_a.id;
+    simulator.add_def(def_a);
+
+    let result = add_chip(
+      &mut simulator,
+      Scope::Chip { def_id: def_b_id },
+      ChipInstId(Uuid::new_v4()),
+      ChipKind::Custom(def_a_id),
+      &[],
+    );
+
+    assert!(matches!(
+      result,
+      Err(RejectReason::DefinitionCycle { def_id: cycle }) if cycle == def_a_id
+    ));
   }
 }

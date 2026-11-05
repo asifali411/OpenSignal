@@ -15,6 +15,7 @@ pub struct Chip {
   pub kind: ChipKind,
   pub name: Option<String>,
   pub circuit: Option<Circuit>,
+  pub pin_order: Vec<PinId>,
   pub pin_values: HashMap<PinId, LogicValue>,
   pub delay_ticks: u32,
 }
@@ -26,6 +27,7 @@ impl Chip {
       kind,
       name: None,
       circuit: None,
+      pin_order: Vec::new(),
       pin_values: HashMap::new(),
       delay_ticks: 0,
     }

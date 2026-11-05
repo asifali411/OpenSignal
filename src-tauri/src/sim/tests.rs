@@ -50,7 +50,12 @@ fn settle_values(
   circuit: &mut Circuit,
   source_values: &HashMap<PinId, LogicValue>,
 ) -> HashMap<PinId, LogicValue> {
-  settle(circuit, source_values, MAX_SETTLE_ITERATIONS);
+  settle(
+    circuit,
+    &HashMap::new(),
+    source_values,
+    MAX_SETTLE_ITERATIONS,
+  );
   circuit
     .pins
     .iter()

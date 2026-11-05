@@ -79,6 +79,7 @@ type RejectReason =
   | { type: "unknown_wire"; wireId: WireId }
   | { type: "duplicate_chip"; chipId: ChipInstId }
   | { type: "duplicate_wire"; wireId: WireId }
+  | { type: "definition_cycle"; defId: ChipDefId }
   | { type: "validation"; errors: ValidationError[] }
   | { type: "unsupported_version"; expected: number; found: number }
   | { type: "not_supported"; detail: string };

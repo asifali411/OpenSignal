@@ -182,6 +182,7 @@ pub enum RejectReason {
   UnknownWire { wire_id: WireId },
   DuplicateChip { chip_id: ChipInstId },
   DuplicateWire { wire_id: WireId },
+  DefinitionCycle { def_id: ChipDefId },
   Validation { errors: Vec<ValidationError> },
   UnsupportedVersion { expected: u32, found: u32 },
   NotSupported { detail: String },

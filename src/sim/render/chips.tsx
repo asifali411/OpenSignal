@@ -176,6 +176,8 @@ const describeRejection = (reason: RejectReason): string => {
       return "A chip with this ID already exists";
     case "duplicate_wire":
       return "A wire with this ID already exists";
+    case "definition_cycle":
+      return "A chip cannot contain itself, directly or indirectly";
     case "unknown_def":
       return "That chip definition no longer exists";
     case "unknown_pin":
