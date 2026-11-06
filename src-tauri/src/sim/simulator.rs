@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::sim::{
   components::{chip_def::ChipDefLogic, circuit::Circuit},
   evaluation_queue::EvaluationQueue,
-  primitives::id::ChipDefId,
+  primitives::{chip_kind::ChipKind, id::ChipDefId},
   validation::{validate, ValidationError},
 };
 
@@ -41,6 +41,36 @@ impl Simulator {
 
   pub fn get_def(&self, id: ChipDefId) -> Option<&ChipDefLogic> {
     self.defs.get(&id)
+  }
+
+  pub fn usage_count(&self, def_id: ChipDefId) -> usize {
+    self
+      .circuit
+      .chips
+      .values()
+      .chain(
+        self
+          .defs
+          .values()
+          .flat_map(|def| def.circuit.chips.values()),
+      )
+      .filter(|chip| matches!(&chip.kind, ChipKind::Custom(id) if *id == def_id))
+      .count()
+  }
+
+  pub fn def_usages(&self) -> HashMap<ChipDefId, usize> {
+    let mut usages = HashMap::new();
+    for chip in self.circuit.chips.values().chain(
+      self
+        .defs
+        .values()
+        .flat_map(|def| def.circuit.chips.values()),
+    ) {
+      if let ChipKind::Custom(def_id) = &chip.kind {
+        *usages.entry(*def_id).or_insert(0) += 1;
+      }
+    }
+    usages
   }
 
   pub fn validate(&self) -> Vec<ValidationError> {

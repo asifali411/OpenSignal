@@ -85,7 +85,7 @@ fn apply_command(
   subscriptions: &mut SubscriptionManager,
   simulator: &mut Simulator,
 ) -> Result<Vec<Event>, RejectReason> {
-  match command {
+  let result = match command {
     Command::AddChip {
       scope,
       chip_id,
@@ -115,6 +115,69 @@ fn apply_command(
       pin_order,
     } => save_chip(simulator, *scope, name, pin_order),
     _ => Ok(Vec::new()),
+  };
+
+  let mut events = result?;
+
+  if let Some(def_id) = mutated_definition(command) {
+    events.extend(resync_definition(simulator, def_id));
+  }
+
+  Ok(events)
+}
+
+fn mutated_definition(command: &Command) -> Option<ChipDefId> {
+  let scope = match command {
+    Command::AddChip { scope, .. }
+    | Command::Connect { scope, .. }
+    | Command::Disconnect { scope, .. }
+    | Command::SetInput { scope, .. } => *scope,
+    _ => return None,
+  };
+
+  match scope {
+    Scope::Chip { def_id } => Some(def_id),
+    Scope::Root => None,
+  }
+}
+
+fn resync_definition(simulator: &mut Simulator, def_id: ChipDefId) -> Vec<Event> {
+  invalidate_definition_runtimes(simulator, def_id);
+  let defs = simulator.defs.clone();
+  value_change_events(
+    Scope::Root,
+    settle(
+      &mut simulator.circuit,
+      &defs,
+      &HashMap::new(),
+      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+    ),
+  )
+}
+
+fn invalidate_definition_runtimes(simulator: &mut Simulator, edited: ChipDefId) {
+  let defs = &simulator.defs;
+  let affected: HashSet<ChipDefId> = defs
+    .keys()
+    .copied()
+    .filter(|def_id| {
+      *def_id == edited || def_depends_on(defs, *def_id, edited, &mut HashSet::new())
+    })
+    .collect();
+
+  clear_runtime_caches(&mut simulator.circuit, &affected);
+  for def in simulator.defs.values_mut() {
+    clear_runtime_caches(&mut def.circuit, &affected);
+  }
+}
+
+fn clear_runtime_caches(circuit: &mut Circuit, affected: &HashSet<ChipDefId>) {
+  for chip in circuit.chips.values_mut() {
+    if let ChipKind::Custom(def_id) = &chip.kind {
+      if affected.contains(def_id) {
+        chip.circuit = None;
+      }
+    }
   }
 }
 
@@ -1875,5 +1938,131 @@ mod tests {
       result,
       Err(RejectReason::DefinitionCycle { def_id: cycle }) if cycle == def_a_id
     ));
+  }
+
+  #[test]
+  fn editing_a_definition_propagates_to_existing_instances() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+
+    let inverter = inverter_def();
+    let def_id = inverter.id;
+    let def_output_pin = inverter.pins[1].id;
+    simulator.add_def(inverter);
+
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+    let output_pins = setup_chip(&mut simulator, ChipKind::Out1);
+    let custom_pins = place_custom(&mut simulator, def_id, &[PinDir::In, PinDir::Out]);
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: WireId(Uuid::new_v4()),
+            from_pin: input_pins[0],
+            to_pin: custom_pins[0],
+          },
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: WireId(Uuid::new_v4()),
+            from_pin: custom_pins[1],
+            to_pin: output_pins[0],
+          },
+        ],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    handle_batch(
+      &CommandBatch::new(
+        2,
+        2,
+        vec![Command::SetInput {
+          scope: Scope::Root,
+          pin_id: input_pins[0],
+          value: LogicValue::Bit(false),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      simulator.circuit.pins[&output_pins[0]].value,
+      LogicValue::Bit(true)
+    );
+
+    let wire_id = simulator.defs[&def_id]
+      .circuit
+      .wires
+      .iter()
+      .find(|(_, wire)| wire.to_pin == def_output_pin)
+      .map(|(id, _)| *id)
+      .expect("definition output wire exists");
+
+    handle_batch(
+      &CommandBatch::new(
+        3,
+        3,
+        vec![Command::Disconnect {
+          scope: Scope::Chip { def_id },
+          wire_id,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      simulator.circuit.pins[&output_pins[0]].value,
+      LogicValue::Bit(false)
+    );
+  }
+
+  #[test]
+  fn definition_usages_count_instances_across_scopes() {
+    let mut simulator = Simulator::new();
+
+    let inner = custom_def("Inner", &[]);
+    let inner_id = inner.id;
+    simulator.add_def(inner);
+
+    let mut outer = custom_def("Outer", &[]);
+    let outer_id = outer.id;
+    for _ in 0..2 {
+      outer.circuit.add_chip(Chip::new(
+        ChipInstId(Uuid::new_v4()),
+        ChipKind::Custom(inner_id),
+      ));
+    }
+    simulator.add_def(outer);
+
+    add_chip(
+      &mut simulator,
+      Scope::Root,
+      ChipInstId(Uuid::new_v4()),
+      ChipKind::Custom(inner_id),
+      &[],
+    )
+    .unwrap();
+    add_chip(
+      &mut simulator,
+      Scope::Root,
+      ChipInstId(Uuid::new_v4()),
+      ChipKind::Custom(outer_id),
+      &[],
+    )
+    .unwrap();
+
+    assert_eq!(simulator.usage_count(inner_id), 3);
+    assert_eq!(simulator.usage_count(outer_id), 1);
+
+    let usages = simulator.def_usages();
+    assert_eq!(usages.get(&inner_id), Some(&3));
+    assert_eq!(usages.get(&outer_id), Some(&1));
   }
 }

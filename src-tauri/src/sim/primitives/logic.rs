@@ -86,4 +86,24 @@ mod tests {
     assert_eq!(and(&u, &LogicValue::Bit(false)), LogicValue::Bit(false));
     assert_eq!(or(&u, &t), t);
   }
+
+  #[test]
+  fn gates_operate_bitwise_on_matching_buses() {
+    let a = LogicValue::Bus(vec![false, true, true, false]);
+    let b = LogicValue::Bus(vec![true, true, false, false]);
+    assert_eq!(nand(&a, &b), LogicValue::Bus(vec![true, false, true, true]));
+    assert_eq!(
+      and(&a, &b),
+      LogicValue::Bus(vec![false, true, false, false])
+    );
+    assert_eq!(or(&a, &b), LogicValue::Bus(vec![true, true, true, false]));
+    assert_eq!(xor(&a, &b), LogicValue::Bus(vec![true, false, true, false]));
+  }
+
+  #[test]
+  fn mismatched_bus_widths_are_unknown() {
+    let a = LogicValue::Bus(vec![true, false]);
+    let b = LogicValue::Bus(vec![true, false, true]);
+    assert_eq!(nand(&a, &b), LogicValue::Unknown);
+  }
 }
