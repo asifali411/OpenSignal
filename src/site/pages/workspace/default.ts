@@ -36,6 +36,14 @@ const DEFAULT_TRAY_CATEGORIES: ChipTrayCategory[] = [
     ],
   },
   {
+    id: "buses",
+    label: "Buses",
+    items: [
+      { name: "Splitter (4-bit)", kind: "splitter" },
+      { name: "Merger (4-bit)", kind: "merger" },
+    ],
+  },
+  {
     id: "my-chips",
     label: "My Chips",
     items: [],

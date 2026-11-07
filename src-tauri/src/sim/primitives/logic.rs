@@ -40,6 +40,22 @@ pub fn xnor(a: &LogicValue, b: &LogicValue) -> LogicValue {
   not(&xor(a, b))
 }
 
+pub fn split_bus(value: &LogicValue, width: u32) -> Option<Vec<bool>> {
+  match value {
+    LogicValue::Bus(bits) if bits.len() == width as usize => Some(bits.clone()),
+    LogicValue::Bit(bit) if width == 1 => Some(vec![*bit]),
+    _ => None,
+  }
+}
+
+pub fn merge_bits(bits: &[bool]) -> LogicValue {
+  if bits.len() == 1 {
+    LogicValue::Bit(bits[0])
+  } else {
+    LogicValue::Bus(bits.to_vec())
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -105,5 +121,21 @@ mod tests {
     let a = LogicValue::Bus(vec![true, false]);
     let b = LogicValue::Bus(vec![true, false, true]);
     assert_eq!(nand(&a, &b), LogicValue::Unknown);
+  }
+
+  #[test]
+  fn split_and_merge_preserve_bit_order() {
+    let bus = LogicValue::Bus(vec![true, false, true, false]);
+    let bits = split_bus(&bus, 4).unwrap();
+    assert_eq!(bits, vec![true, false, true, false]);
+    assert_eq!(merge_bits(&bits), bus);
+  }
+
+  #[test]
+  fn split_and_merge_handle_single_bit_values() {
+    let bit = LogicValue::Bit(true);
+    assert_eq!(split_bus(&bit, 1), Some(vec![true]));
+    assert_eq!(merge_bits(&[true]), bit);
+    assert_eq!(split_bus(&bit, 2), None);
   }
 }

@@ -14,6 +14,8 @@ pub enum ChipKind {
   Nor,
   Xor,
   Xnor,
+  Splitter,
+  Merger,
   Custom(ChipDefId),
 }
 
@@ -31,7 +33,7 @@ impl ChipKind {
         vec![PinDir::In, PinDir::In, PinDir::Out]
       }
       ChipKind::Not => vec![PinDir::In, PinDir::Out],
-      ChipKind::Custom(_) => return None,
+      ChipKind::Splitter | ChipKind::Merger | ChipKind::Custom(_) => return None,
     };
     Some(dirs)
   }

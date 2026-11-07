@@ -24,6 +24,8 @@ type ChipKind =
   | "nor"
   | "xor"
   | "xnor"
+  | "splitter"
+  | "merger"
   | { custom: string };
 
 type ValidationError =

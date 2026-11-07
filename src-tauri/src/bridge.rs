@@ -301,6 +301,22 @@ fn add_chip(
           .map(|pin| pin.dir.clone())
           .collect()
       }
+      ChipKind::Splitter => {
+        if !valid_splitter_pins(pins) {
+          return Err(RejectReason::NotSupported {
+            detail: "a splitter needs one input and between 2 and 64 outputs".to_string(),
+          });
+        }
+        pins.iter().map(|pin| pin.dir.clone()).collect()
+      }
+      ChipKind::Merger => {
+        if !valid_merger_pins(pins) {
+          return Err(RejectReason::NotSupported {
+            detail: "a merger needs between 2 and 64 inputs and one output".to_string(),
+          });
+        }
+        pins.iter().map(|pin| pin.dir.clone()).collect()
+      }
       _ => {
         return Err(RejectReason::NotSupported {
           detail: "pin layout is not available for this chip".to_string(),
@@ -328,6 +344,46 @@ fn add_chip(
     _ => (None, 0),
   };
 
+  let widths: Vec<u32> = match &kind {
+    ChipKind::Custom(def_id) => simulator
+      .get_def(*def_id)
+      .map(|def| def.pins.iter().map(|pin| pin.width).collect())
+      .unwrap_or_default(),
+    ChipKind::Splitter => {
+      let bus_width = pins
+        .iter()
+        .filter(|pin| matches!(pin.dir, PinDir::Out | PinDir::InOut))
+        .count() as u32;
+      pins
+        .iter()
+        .map(|pin| {
+          if matches!(pin.dir, PinDir::In | PinDir::InOut) {
+            bus_width
+          } else {
+            1
+          }
+        })
+        .collect()
+    }
+    ChipKind::Merger => {
+      let bus_width = pins
+        .iter()
+        .filter(|pin| matches!(pin.dir, PinDir::In | PinDir::InOut))
+        .count() as u32;
+      pins
+        .iter()
+        .map(|pin| {
+          if matches!(pin.dir, PinDir::Out | PinDir::InOut) {
+            bus_width
+          } else {
+            1
+          }
+        })
+        .collect()
+    }
+    _ => vec![1; pins.len()],
+  };
+
   let defs = simulator.defs.clone();
   let circuit = scope_circuit_mut(simulator, scope)?;
 
@@ -348,9 +404,15 @@ fn add_chip(
   circuit.add_chip(chip);
 
   let mut pin_ids = Vec::with_capacity(pins.len());
-  for pin in pins {
+  for (index, pin) in pins.iter().enumerate() {
+    let width = widths.get(index).copied().unwrap_or(1);
     let mut logic_pin = Pin::new(pin.id, pin.dir.clone(), chip_id);
-    logic_pin.value = LogicValue::Bit(false);
+    logic_pin.width = width;
+    logic_pin.value = if width == 1 {
+      LogicValue::Bit(false)
+    } else {
+      LogicValue::zero(width)
+    };
     pin_ids.push(pin.id);
     circuit.add_pin(logic_pin);
   }
@@ -382,6 +444,32 @@ fn add_chip(
   }
 
   Ok(events)
+}
+
+fn valid_splitter_pins(pins: &[PinSpec]) -> bool {
+  let inputs = pins
+    .iter()
+    .filter(|pin| matches!(pin.dir, PinDir::In))
+    .count();
+  let outputs = pins
+    .iter()
+    .filter(|pin| matches!(pin.dir, PinDir::Out))
+    .count();
+
+  inputs == 1 && (2..=64).contains(&outputs) && inputs + outputs == pins.len()
+}
+
+fn valid_merger_pins(pins: &[PinSpec]) -> bool {
+  let inputs = pins
+    .iter()
+    .filter(|pin| matches!(pin.dir, PinDir::In))
+    .count();
+  let outputs = pins
+    .iter()
+    .filter(|pin| matches!(pin.dir, PinDir::Out))
+    .count();
+
+  outputs == 1 && (2..=64).contains(&inputs) && inputs + outputs == pins.len()
 }
 
 fn connect(
@@ -744,6 +832,135 @@ mod tests {
     let specs = pin_specs(&kind);
     add_chip(simulator, Scope::Root, chip_id, kind, &specs).unwrap();
     specs.into_iter().map(|pin| pin.id).collect()
+  }
+
+  fn splitter_specs(outputs: usize) -> Vec<PinSpec> {
+    let mut pins = vec![PinSpec {
+      id: PinId(Uuid::new_v4()),
+      dir: PinDir::In,
+    }];
+    pins.extend((0..outputs).map(|_| PinSpec {
+      id: PinId(Uuid::new_v4()),
+      dir: PinDir::Out,
+    }));
+    pins
+  }
+
+  fn merger_specs(inputs: usize) -> Vec<PinSpec> {
+    let mut pins: Vec<PinSpec> = (0..inputs)
+      .map(|_| PinSpec {
+        id: PinId(Uuid::new_v4()),
+        dir: PinDir::In,
+      })
+      .collect();
+    pins.push(PinSpec {
+      id: PinId(Uuid::new_v4()),
+      dir: PinDir::Out,
+    });
+    pins
+  }
+
+  #[test]
+  fn splitter_assigns_widths_and_routes_bits() {
+    let mut simulator = Simulator::new();
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let specs = splitter_specs(4);
+    add_chip(
+      &mut simulator,
+      Scope::Root,
+      chip_id,
+      ChipKind::Splitter,
+      &specs,
+    )
+    .unwrap();
+
+    assert_eq!(simulator.circuit.pins[&specs[0].id].width, 4);
+    for spec in &specs[1..] {
+      assert_eq!(simulator.circuit.pins[&spec.id].width, 1);
+    }
+
+    simulator.circuit.pins.get_mut(&specs[0].id).unwrap().value =
+      LogicValue::Bus(vec![true, false, true, false]);
+
+    let defs = simulator.defs.clone();
+    settle(
+      &mut simulator.circuit,
+      &defs,
+      &HashMap::new(),
+      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+    );
+
+    assert_eq!(
+      simulator.circuit.pins[&specs[1].id].value,
+      LogicValue::Bit(true)
+    );
+    assert_eq!(
+      simulator.circuit.pins[&specs[2].id].value,
+      LogicValue::Bit(false)
+    );
+    assert_eq!(
+      simulator.circuit.pins[&specs[3].id].value,
+      LogicValue::Bit(true)
+    );
+    assert_eq!(
+      simulator.circuit.pins[&specs[4].id].value,
+      LogicValue::Bit(false)
+    );
+  }
+
+  #[test]
+  fn merger_assigns_widths_and_combines_bits() {
+    let mut simulator = Simulator::new();
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let specs = merger_specs(4);
+    add_chip(
+      &mut simulator,
+      Scope::Root,
+      chip_id,
+      ChipKind::Merger,
+      &specs,
+    )
+    .unwrap();
+
+    for spec in &specs[..4] {
+      assert_eq!(simulator.circuit.pins[&spec.id].width, 1);
+    }
+    assert_eq!(simulator.circuit.pins[&specs[4].id].width, 4);
+
+    for (spec, bit) in specs[..4].iter().zip([true, false, true, false]) {
+      simulator.circuit.pins.get_mut(&spec.id).unwrap().value = LogicValue::Bit(bit);
+    }
+
+    let defs = simulator.defs.clone();
+    settle(
+      &mut simulator.circuit,
+      &defs,
+      &HashMap::new(),
+      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+    );
+
+    assert_eq!(
+      simulator.circuit.pins[&specs[4].id].value,
+      LogicValue::Bus(vec![true, false, true, false])
+    );
+  }
+
+  #[test]
+  fn splitter_without_outputs_is_rejected() {
+    let mut simulator = Simulator::new();
+    let specs = vec![PinSpec {
+      id: PinId(Uuid::new_v4()),
+      dir: PinDir::In,
+    }];
+    let result = add_chip(
+      &mut simulator,
+      Scope::Root,
+      ChipInstId(Uuid::new_v4()),
+      ChipKind::Splitter,
+      &specs,
+    );
+
+    assert!(matches!(result, Err(RejectReason::NotSupported { .. })));
   }
 
   #[test]

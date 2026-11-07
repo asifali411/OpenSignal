@@ -45,6 +45,8 @@ const CHIP_LAYOUTS: Record<string, ChipLayout> = {
   xnor: { label: "XNOR", width: 110, height: 60, inputs: 2, outputs: 1 },
   in1: { label: "IN", width: 50, height: 50, inputs: 0, outputs: 1 },
   out1: { label: "OUT", width: 50, height: 50, inputs: 1, outputs: 0 },
+  splitter: { label: "SPLIT", width: 110, height: 80, inputs: 1, outputs: 4 },
+  merger: { label: "MERGE", width: 110, height: 80, inputs: 4, outputs: 1 },
 };
 
 const FALLBACK_LAYOUT: ChipLayout = {

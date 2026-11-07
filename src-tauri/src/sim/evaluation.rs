@@ -139,6 +139,8 @@ fn settle_inner(
 
       let outputs = match &kind {
         ChipKind::Custom(def_id) => evaluate_custom(circuit, defs, chip_id, *def_id, depth),
+        ChipKind::Splitter => evaluate_splitter(circuit, chip_id, &pin_order, &input_values),
+        ChipKind::Merger => evaluate_merger(circuit, chip_id, &pin_order, &input_values),
         _ => evaluate_kind(&kind, &input_values).map(|output| {
           circuit
             .pins
@@ -201,6 +203,81 @@ fn ordered_inputs(
   }
 
   inputs
+}
+
+fn output_pin_ids(circuit: &Circuit, chip_id: ChipInstId, pin_order: &[PinId]) -> Vec<PinId> {
+  if pin_order.is_empty() {
+    let mut pins: Vec<_> = circuit
+      .pins
+      .values()
+      .filter(|pin| pin.chip == chip_id && matches!(pin.dir, PinDir::Out | PinDir::InOut))
+      .map(|pin| (pin.id.0, pin.id))
+      .collect();
+    pins.sort_by_key(|(uuid, _)| *uuid);
+    return pins.into_iter().map(|(_, pin_id)| pin_id).collect();
+  }
+
+  pin_order
+    .iter()
+    .copied()
+    .filter(|pin_id| {
+      circuit
+        .pins
+        .get(pin_id)
+        .map(|pin| pin.chip == chip_id && matches!(pin.dir, PinDir::Out | PinDir::InOut))
+        .unwrap_or(false)
+    })
+    .collect()
+}
+
+fn evaluate_splitter(
+  circuit: &Circuit,
+  chip_id: ChipInstId,
+  pin_order: &[PinId],
+  inputs: &[LogicValue],
+) -> Option<Vec<(PinId, LogicValue)>> {
+  let input = inputs.first()?;
+  let outputs = output_pin_ids(circuit, chip_id, pin_order);
+  let bits = logic::split_bus(input, outputs.len() as u32);
+
+  Some(
+    outputs
+      .into_iter()
+      .enumerate()
+      .map(|(index, pin_id)| {
+        let value = bits
+          .as_ref()
+          .map(|bits| LogicValue::Bit(bits[index]))
+          .unwrap_or(LogicValue::Unknown);
+        (pin_id, value)
+      })
+      .collect(),
+  )
+}
+
+fn evaluate_merger(
+  circuit: &Circuit,
+  chip_id: ChipInstId,
+  pin_order: &[PinId],
+  inputs: &[LogicValue],
+) -> Option<Vec<(PinId, LogicValue)>> {
+  let output = output_pin_ids(circuit, chip_id, pin_order)
+    .into_iter()
+    .next()?;
+  let bits = inputs
+    .iter()
+    .map(|value| match value {
+      LogicValue::Bit(bit) => Some(*bit),
+      LogicValue::Bus(bits) if bits.len() == 1 => Some(bits[0]),
+      _ => None,
+    })
+    .collect::<Option<Vec<_>>>();
+
+  let value = bits
+    .map(|bits| logic::merge_bits(&bits))
+    .unwrap_or(LogicValue::Unknown);
+
+  Some(vec![(output, value)])
 }
 
 fn evaluate_custom(

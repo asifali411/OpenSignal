@@ -8,10 +8,10 @@ use crate::{
 
 mod bridge;
 mod data;
-mod protocol;
+pub mod protocol;
 mod setup;
-mod sim;
-mod subscription;
+pub mod sim;
+pub mod subscription;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

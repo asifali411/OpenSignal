@@ -94,6 +94,15 @@ const valueColor = (value: LogicValue | undefined) => {
   return toRgb(theme.yellow);
 };
 
+const WIRE_WIDTH_BIT = 2;
+const WIRE_WIDTH_BUS = 4;
+
+const wireWidth = (value: LogicValue | undefined, zoom: number) => {
+  const isBus =
+    typeof value === "object" && value !== null && "Bus" in value;
+  return Math.max(1, (isBus ? WIRE_WIDTH_BUS : WIRE_WIDTH_BIT) * zoom);
+};
+
 const HOVER_PADDING = 5;
 
 const traceRoundedPolyline = (
@@ -380,7 +389,6 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
 
     ctx.save();
     ctx.setLineDash([]);
-    ctx.lineWidth = Math.max(1, 2 * zoom);
 
     for (const wire of wires) {
       const start = findPinAnchor(chips, wire.fromPin, defLookup);
@@ -395,6 +403,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       );
 
       ctx.globalAlpha = wire.pending ? 0.5 : 1;
+      ctx.lineWidth = wireWidth(pinValues[wire.fromPin], zoom);
       ctx.strokeStyle = valueColor(pinValues[wire.fromPin]);
       ctx.beginPath();
       traceRoundedPolyline(ctx, route, Math.max(2, 10 * zoom));
@@ -411,6 +420,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
         );
 
         ctx.setLineDash([Math.max(2, 6 * zoom), Math.max(2, 4 * zoom)]);
+        ctx.lineWidth = wireWidth(pinValues[pendingPinId], zoom);
         ctx.strokeStyle = toRgb(theme.accent);
         ctx.beginPath();
         traceRoundedPolyline(ctx, route, Math.max(2, 10 * zoom));
