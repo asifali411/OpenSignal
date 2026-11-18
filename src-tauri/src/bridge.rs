@@ -114,6 +114,10 @@ fn apply_command(
       name,
       pin_order,
     } => save_chip(simulator, *scope, name, pin_order),
+    Command::SetSimSpeed { ticks_per_second } => {
+      set_sim_speed(simulator, *ticks_per_second)
+    }
+    Command::Step { ticks } => step_simulation(simulator, *ticks),
     _ => Ok(Vec::new()),
   };
 
@@ -739,6 +743,37 @@ fn save_chip(
     name: name.to_string(),
     pins: specs,
   }])
+}
+
+fn set_sim_speed(
+  simulator: &mut Simulator,
+  ticks_per_second: u32,
+) -> Result<Vec<Event>, RejectReason> {
+  simulator.ticks_per_second = ticks_per_second;
+  simulator.running = ticks_per_second > 0;
+
+  Ok(vec![Event::SimState {
+    running: simulator.running,
+    tick: simulator.tick,
+    ticks_per_second: simulator.ticks_per_second,
+  }])
+}
+
+fn step_simulation(
+  simulator: &mut Simulator,
+  ticks: u32,
+) -> Result<Vec<Event>, RejectReason> {
+  let mut events = Vec::new();
+
+  for _ in 0..ticks {
+    let changes = simulator.advance_tick();
+    events.extend(value_change_events(Scope::Root, changes));
+    events.push(Event::Tick {
+      tick: simulator.tick,
+    });
+  }
+
+  Ok(events)
 }
 
 fn map_command_result(seq: u64, result: Result<Vec<Event>, RejectReason>) -> Vec<Event> {
@@ -2281,5 +2316,73 @@ mod tests {
     let usages = simulator.def_usages();
     assert_eq!(usages.get(&inner_id), Some(&3));
     assert_eq!(usages.get(&outer_id), Some(&1));
+  }
+
+  #[test]
+  fn step_command_toggles_clock_and_emits_tick() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let specs = pin_specs(&ChipKind::Clock);
+    let chip_id = ChipInstId(Uuid::new_v4());
+    add_chip(
+      &mut simulator,
+      Scope::Root,
+      chip_id,
+      ChipKind::Clock,
+      &specs,
+    )
+    .unwrap();
+
+    let events = handle_batch(
+      &CommandBatch::new(1, 0, vec![Command::Step { ticks: 1 }]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id: specs[0].id,
+          value: LogicValue::Bit(true),
+        },
+        Event::Tick { tick: 1 },
+        Event::Ack,
+      ]
+    );
+    assert_eq!(simulator.tick, 1);
+  }
+
+  #[test]
+  fn set_sim_speed_emits_sim_state() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::SetSimSpeed {
+          ticks_per_second: 20,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::SimState {
+          running: true,
+          tick: 0,
+          ticks_per_second: 20,
+        },
+        Event::Ack,
+      ]
+    );
+    assert!(simulator.running);
+    assert_eq!(simulator.ticks_per_second, 20);
   }
 }

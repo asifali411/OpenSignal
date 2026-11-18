@@ -31,6 +31,7 @@ pub fn evaluate_kind(kind: &ChipKind, inputs: &[LogicValue]) -> Option<LogicValu
     ChipKind::Nor => Some(logic::nor(&a(), &b())),
     ChipKind::Xor => Some(logic::xor(&a(), &b())),
     ChipKind::Xnor => Some(logic::xnor(&a(), &b())),
+    ChipKind::Clock => None,
     _ => None,
   }
 }

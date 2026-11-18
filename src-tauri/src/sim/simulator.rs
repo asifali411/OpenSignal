@@ -2,8 +2,14 @@ use std::collections::HashMap;
 
 use crate::sim::{
   components::{chip_def::ChipDefLogic, circuit::Circuit},
+  evaluation::{settle, ValueChange, MAX_SETTLE_ITERATIONS},
   evaluation_queue::EvaluationQueue,
-  primitives::{chip_kind::ChipKind, id::ChipDefId},
+  primitives::{
+    chip_kind::ChipKind,
+    id::{ChipDefId, ChipInstId},
+    pin_kind::PinDir,
+    value::LogicValue,
+  },
   validation::{validate, ValidationError},
 };
 
@@ -13,6 +19,8 @@ pub struct Simulator {
   pub circuit: Circuit,
   pub defs: HashMap<ChipDefId, ChipDefLogic>,
   pub tick: u64,
+  pub ticks_per_second: u32,
+  pub running: bool,
 }
 
 impl Simulator {
@@ -26,6 +34,8 @@ impl Simulator {
       circuit: Circuit::new(),
       defs: HashMap::new(),
       tick: 0,
+      ticks_per_second: 1,
+      running: false,
     }
   }
 
@@ -83,6 +93,34 @@ impl Simulator {
     self.tick += 1;
   }
 
+  pub fn advance_tick(&mut self) -> Vec<ValueChange> {
+    let mut changes = toggle_clocks(&mut self.circuit);
+
+    let mut definition_clock_changed = false;
+    for def in self.defs.values_mut() {
+      if !toggle_clocks(&mut def.circuit).is_empty() {
+        definition_clock_changed = true;
+      }
+    }
+
+    if definition_clock_changed {
+      clear_custom_runtimes(&mut self.circuit);
+      for def in self.defs.values_mut() {
+        clear_custom_runtimes(&mut def.circuit);
+      }
+    }
+
+    let defs = self.defs.clone();
+    changes.extend(settle(
+      &mut self.circuit,
+      &defs,
+      &HashMap::new(),
+      MAX_SETTLE_ITERATIONS,
+    ));
+    self.tick += 1;
+    changes
+  }
+
   pub fn run_until_idle(&mut self) -> u64 {
     let start = self.tick;
     while self.evaluation_queue.has_pending() {
@@ -98,10 +136,55 @@ impl Default for Simulator {
   }
 }
 
+fn toggle_clocks(circuit: &mut Circuit) -> Vec<ValueChange> {
+  let clock_ids: Vec<ChipInstId> = circuit
+    .chips
+    .iter()
+    .filter(|(_, chip)| matches!(chip.kind, ChipKind::Clock))
+    .map(|(id, _)| *id)
+    .collect();
+
+  if clock_ids.is_empty() {
+    return Vec::new();
+  }
+
+  let mut changes = Vec::new();
+  for pin in circuit.pins.values_mut() {
+    if !clock_ids.contains(&pin.chip)
+      || !matches!(pin.dir, PinDir::Out | PinDir::InOut)
+    {
+      continue;
+    }
+
+    let value = match &pin.value {
+      LogicValue::Bit(bit) => LogicValue::Bit(!bit),
+      _ => LogicValue::Bit(true),
+    };
+    pin.value = value.clone();
+    changes.push(ValueChange::Pin {
+      pin_id: pin.id,
+      value,
+    });
+  }
+
+  changes
+}
+
+fn clear_custom_runtimes(circuit: &mut Circuit) {
+  for chip in circuit.chips.values_mut() {
+    if matches!(chip.kind, ChipKind::Custom(_)) {
+      chip.circuit = None;
+    }
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::sim::primitives::id::ChipInstId;
+  use crate::sim::{
+    components::{chip::Chip, pin::Pin},
+    primitives::id::{ChipInstId, PinId},
+  };
   use uuid::Uuid;
 
   #[test]
@@ -125,5 +208,28 @@ mod tests {
     let ticks = sim.run_until_idle();
     assert_eq!(ticks, 3);
     assert!(!sim.evaluation_queue.has_pending());
+  }
+
+  #[test]
+  fn clock_toggles_on_each_advance() {
+    let mut sim = Simulator::new();
+    let chip_id = ChipInstId(Uuid::new_v4());
+    sim.circuit.add_chip(Chip::new(chip_id, ChipKind::Clock));
+
+    let pin_id = PinId(Uuid::new_v4());
+    let mut pin = Pin::new(pin_id, PinDir::Out, chip_id);
+    pin.value = LogicValue::Bit(false);
+    sim.circuit.add_pin(pin);
+
+    let changes = sim.advance_tick();
+    assert_eq!(sim.circuit.pins[&pin_id].value, LogicValue::Bit(true));
+    assert!(changes.iter().any(|change| matches!(
+      change,
+      ValueChange::Pin { pin_id: id, value: LogicValue::Bit(true) } if *id == pin_id
+    )));
+
+    sim.advance_tick();
+    assert_eq!(sim.circuit.pins[&pin_id].value, LogicValue::Bit(false));
+    assert_eq!(sim.tick, 2);
   }
 }
