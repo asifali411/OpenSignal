@@ -8,6 +8,7 @@ import {
   type Scope,
   type SubscriptionSnapshot,
 } from "@/types/protocol";
+import type { LoadedProject, ProjectView } from "@/types/project";
 
 const EVENT_CHANNEL = "sim://events";
 
@@ -39,9 +40,21 @@ const getSubscriptions = (): Promise<SubscriptionSnapshot> => {
   return invoke<SubscriptionSnapshot>("get_subscriptions");
 };
 
+const saveProject = (projectId: string, view: ProjectView): Promise<void> => {
+  return invoke("save_project", { projectId, view });
+};
+
+const loadProject = (
+  projectId: string,
+): Promise<LoadedProject | null> => {
+  return invoke<LoadedProject | null>("load_project", { projectId });
+};
+
 export {
   submitCommands,
   onSimEvents,
   setVisibleScopes,
   getSubscriptions,
+  saveProject,
+  loadProject,
 };

@@ -30,10 +30,14 @@ import type {
   WireView,
 } from "@/types/view";
 import { useToast } from "@/site/providers/ToastProvider";
+import { useConfig } from "@/site/providers/ConfigProvider";
+import type { LoadedProject, ProjectView } from "@/types/project";
 import colorFromString from "@/util/color/string-to-color";
 import {
   getSubscriptions,
+  loadProject as loadProjectFile,
   onSimEvents,
+  saveProject as saveProjectFile,
   setVisibleScopes,
   submitCommands,
 } from "../bridge";
@@ -67,6 +71,7 @@ interface ChipsContextValue {
   setSimSpeed: (ticksPerSecond: number) => Promise<void>;
   stepSim: (ticks: number) => Promise<void>;
   saveChip: (name: string) => Promise<ChipDefId | null>;
+  saveProject: () => Promise<void>;
 }
 
 const ChipsContext = createContext<ChipsContextValue | null>(null);
@@ -253,8 +258,10 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     tick: 0,
     ticksPerSecond: 1,
   });
-  const { world } = useWorld();
+  const { world, changeWorld } = useWorld();
+  const { config } = useConfig();
   const { addToast } = useToast();
+  const loadedProjectId = useRef<string | null>(null);
   const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
   const openDef = useMemo(
     () => (openDefId ? defs.find((def) => def.id === openDefId) ?? null : null),
@@ -490,6 +497,82 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       unlisten?.();
     };
   }, [addToast]);
+
+  const applyLoadedProject = useCallback(
+    (loaded: LoadedProject | null) => {
+      const view = loaded?.view;
+
+      setRootChips(view?.root?.instances ?? []);
+      setRootWires(
+        view?.root?.wires?.filter((wire) => !wire.pending) ?? [],
+      );
+      setDefs(view?.defs ?? []);
+      setOpenDefId(null);
+      setPendingPinId(null);
+
+      const pins: ScopeValues = {};
+      const nets: ScopeValues = {};
+
+      for (const values of loaded?.values ?? []) {
+        const key = scopeKey(values.scope);
+        pins[key] = Object.fromEntries(
+          values.pins.map((pin) => [pin.id, pin.value]),
+        );
+        nets[key] = Object.fromEntries(
+          values.nets.map((net) => [net.id, net.value]),
+        );
+      }
+
+      setScopedPinValues(pins);
+      setScopedNetValues(nets);
+      setSimState({
+        running: loaded?.running ?? false,
+        tick: loaded?.tick ?? 0,
+        ticksPerSecond: loaded?.ticksPerSecond ?? 1,
+      });
+
+      if (view?.camera) {
+        changeWorld({
+          camera: {
+            ...world.camera,
+            x: view.camera.x,
+            y: view.camera.y,
+            zoom: view.camera.zoom,
+          },
+        });
+      }
+    },
+    [changeWorld, world.camera],
+  );
+
+  useEffect(() => {
+    const projectId = config?.id;
+
+    if (!projectId || loadedProjectId.current === projectId) {
+      return;
+    }
+
+    loadedProjectId.current = projectId;
+
+    const load = async () => {
+      try {
+        const loaded = await loadProjectFile(projectId);
+
+        if (loadedProjectId.current !== projectId) {
+          return;
+        }
+
+        applyLoadedProject(loaded);
+        await setVisibleScopes([ROOT_SCOPE]);
+        setSubscriptions(await getSubscriptions());
+      } catch (error) {
+        console.error("Failed to load project:", error);
+        addToast("Failed to load project", { variant: "error" });
+      }
+    };
+
+    void load();
+  }, [addToast, applyLoadedProject, config?.id]);
 
   useEffect(() => {
     if (!simState.running || simState.ticksPerSecond <= 0) {
@@ -1031,6 +1114,42 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     [addToast, defLookup, openDefIdValue, rootChips, rootWires],
   );
 
+  const saveProject = useCallback(async () => {
+    const projectId = config?.id;
+
+    if (!projectId) {
+      addToast("Open a project before saving", { variant: "error" });
+      return;
+    }
+
+    const view: ProjectView = {
+      root: {
+        instances: rootChips,
+        wires: rootWires.filter((wire) => !wire.pending),
+      },
+      defs: defs.map((def) => ({
+        ...def,
+        layout: {
+          ...def.layout,
+          wires: def.layout.wires.filter((wire) => !wire.pending),
+        },
+      })),
+      camera: {
+        x: world.camera.x,
+        y: world.camera.y,
+        zoom: world.camera.zoom,
+      },
+    };
+
+    try {
+      await saveProjectFile(projectId, view);
+      addToast("Project saved", { variant: "success" });
+    } catch (error) {
+      console.error("Failed to save project:", error);
+      addToast("Failed to save project", { variant: "error" });
+    }
+  }, [addToast, config?.id, defs, rootChips, rootWires, world.camera]);
+
   const value = useMemo<ChipsContextValue>(
     () => ({
       chips,
@@ -1054,6 +1173,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       setSimSpeed,
       stepSim,
       saveChip,
+      saveProject,
     }),
     [
       chips,
@@ -1077,6 +1197,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       setSimSpeed,
       stepSim,
       saveChip,
+      saveProject,
     ],
   );
 

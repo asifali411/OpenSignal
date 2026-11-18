@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::sim::{
   components::circuit::Circuit,
   primitives::{
@@ -9,11 +11,12 @@ use crate::sim::{
   },
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Chip {
   pub id: ChipInstId,
   pub kind: ChipKind,
   pub name: Option<String>,
+  #[serde(skip)]
   pub circuit: Option<Circuit>,
   pub pin_order: Vec<PinId>,
   pub pin_values: HashMap<PinId, LogicValue>,

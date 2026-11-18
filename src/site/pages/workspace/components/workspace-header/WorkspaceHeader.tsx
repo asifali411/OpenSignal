@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Redo2,
+  Save,
   Settings,
   StepForward,
   Undo2,
@@ -26,8 +27,15 @@ const WorkspaceHeader = () => {
   const [speed, setSpeed] = useState(5);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
   const speedRef = useRef<HTMLDivElement>(null);
-  const { saveChip, openDef, closeChip, simState, setSimSpeed, stepSim } =
-    useChips();
+  const {
+    saveChip,
+    saveProject,
+    openDef,
+    closeChip,
+    simState,
+    setSimSpeed,
+    stepSim,
+  } = useChips();
 
   const handleSaveChip = () => {
     void saveChip(chipName);
@@ -177,6 +185,15 @@ const WorkspaceHeader = () => {
         </button>
 
         <div className={styles.toolbar__divider} />
+
+        <button
+          type="button"
+          className={styles.toolbar__btn}
+          onClick={() => void saveProject()}
+        >
+          <Save strokeWidth={1.5} size={18} />
+          <span>Save</span>
+        </button>
 
         <button type="button" className={styles.toolbar__btn}>
           <Plus strokeWidth={1.5} size={18} />

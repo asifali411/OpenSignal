@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::sim::{
   components::circuit::Circuit,
   primitives::{
@@ -6,7 +8,7 @@ use crate::sim::{
   },
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PinDefLogic {
   pub id: PinId,
   pub name: Option<String>,
@@ -14,7 +16,7 @@ pub struct PinDefLogic {
   pub width: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChipDefLogic {
   pub id: ChipDefId,
   pub name: String,

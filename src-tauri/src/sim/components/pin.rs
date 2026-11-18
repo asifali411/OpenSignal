@@ -1,10 +1,12 @@
+use serde::{Deserialize, Serialize};
+
 use crate::sim::primitives::{
   id::{ChipInstId, PinId},
   pin_kind::PinDir,
   value::LogicValue,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pin {
   pub id: PinId,
   pub name: Option<String>,

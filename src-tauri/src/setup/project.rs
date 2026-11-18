@@ -81,6 +81,27 @@ pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<String,
   Ok(id)
 }
 
+pub fn touch_project(
+  app: &tauri::AppHandle,
+  id: &str,
+  no_of_components: u32,
+) -> Result<(), String> {
+  let mut projects = get_all_projects(app.clone())?;
+
+  let Some(project) = projects.iter_mut().find(|project| project.id == id) else {
+    return Ok(());
+  };
+
+  project.last_saved_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+  project.no_of_components = no_of_components;
+
+  let json = serde_json::to_string(&projects)
+    .map_err(|e| format!("Failed to serialize projects: {}", e))?
+    .into_bytes();
+
+  save_file(app.clone(), "projects.json".to_string(), json)
+}
+
 #[tauri::command]
 pub fn delete_project(app: tauri::AppHandle, id: String) -> Result<(), String> {
   let mut projects = get_all_projects(app.clone())?;

@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
+
 use crate::sim::{
   components::{
     chip::Chip,
@@ -15,7 +17,7 @@ use crate::sim::{
   },
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Circuit {
   pub chips: HashMap<ChipInstId, Chip>,
   pub pins: HashMap<PinId, Pin>,

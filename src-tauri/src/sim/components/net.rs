@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 
 use indexmap::{IndexMap, IndexSet};
+use serde::{Deserialize, Serialize};
 
 use crate::sim::primitives::{
   id::{NetId, PinId},
   value::LogicValue,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Net {
   pub id: NetId,
   pub members: IndexSet<PinId>,

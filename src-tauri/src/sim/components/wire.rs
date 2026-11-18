@@ -1,6 +1,8 @@
+use serde::{Deserialize, Serialize};
+
 use crate::sim::primitives::id::{PinId, WireId};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Wire {
   pub id: WireId,
   pub from_pin: PinId,

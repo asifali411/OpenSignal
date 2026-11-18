@@ -1,6 +1,8 @@
+use serde::{Deserialize, Serialize};
+
 use crate::sim::primitives::id::{PinId, PortId};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Port {
   pub id: PortId,
   pub name: Option<String>,

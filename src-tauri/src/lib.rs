@@ -1,5 +1,6 @@
 use crate::{
   bridge::{get_subscriptions, set_visible_scopes, submit_commands, BridgeState},
+  data::project_file::{load_project, save_project},
   setup::{
     project::{create_new_project, delete_project, get_all_projects, get_project_config},
     setup::setup_project,
@@ -32,6 +33,8 @@ pub fn run() {
       submit_commands,
       set_visible_scopes,
       get_subscriptions,
+      save_project,
+      load_project,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
