@@ -22,6 +22,11 @@ pub enum ValidationError {
     expected: u32,
     found: u32,
   },
+  ValueWidthMismatch {
+    pin: PinId,
+    expected: u32,
+    found: u32,
+  },
   MultipleDrivers {
     net: NetId,
     drivers: usize,
@@ -40,28 +45,39 @@ fn net_pins(net: &crate::sim::components::net::Net) -> IndexSet<PinId> {
   pins
 }
 
+pub fn validate_net_widths(
+  circuit: &Circuit,
+  net: &crate::sim::components::net::Net,
+) -> Vec<ValidationError> {
+  let mut errors = Vec::new();
+  let mut expected: Option<u32> = None;
+
+  for pin_id in net_pins(net) {
+    let Some(pin) = circuit.pins.get(&pin_id) else {
+      errors.push(ValidationError::UnknownPin(pin_id));
+      continue;
+    };
+    match expected {
+      None => expected = Some(pin.width),
+      Some(width) if width != pin.width => {
+        errors.push(ValidationError::WidthMismatch {
+          net: net.id,
+          pin: pin_id,
+          expected: width,
+          found: pin.width,
+        });
+      }
+      _ => {}
+    }
+  }
+
+  errors
+}
+
 pub fn validate_widths(circuit: &Circuit) -> Vec<ValidationError> {
   let mut errors = Vec::new();
   for net in circuit.nets.values() {
-    let mut expected: Option<u32> = None;
-    for pin_id in net_pins(net) {
-      let Some(pin) = circuit.pins.get(&pin_id) else {
-        errors.push(ValidationError::UnknownPin(pin_id));
-        continue;
-      };
-      match expected {
-        None => expected = Some(pin.width),
-        Some(width) if width != pin.width => {
-          errors.push(ValidationError::WidthMismatch {
-            net: net.id,
-            pin: pin_id,
-            expected: width,
-            found: pin.width,
-          });
-        }
-        _ => {}
-      }
-    }
+    errors.extend(validate_net_widths(circuit, net));
   }
   errors
 }

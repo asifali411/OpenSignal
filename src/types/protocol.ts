@@ -40,6 +40,13 @@ type ValidationError =
         found: number;
       };
     }
+  | {
+      value_width_mismatch: {
+        pin: PinId;
+        expected: number;
+        found: number;
+      };
+    }
   | { multiple_drivers: { net: NetId; drivers: number } }
   | { direction_mismatch: { net: NetId; pin: PinId } }
   | { cycle: ChipInstId[] };

@@ -36,13 +36,11 @@ pub fn file_exists(app: AppHandle, file_name: String) -> Result<bool, String> {
   Ok(path.exists())
 }
 
-pub fn delete_file(app: AppHandle, file_name: String) -> Result<(), String> {
-  let path = get_storage_dir(app)?.join(file_name);
-
-  fs::remove_file(path).map_err(|e| e.to_string())?;
-
-  Ok(())
-}
+// pub fn delete_file(app: AppHandle, file_name: String) -> Result<(), String> {
+//   let path = get_storage_dir(app)?.join(file_name);
+//   fs::remove_file(path).map_err(|e| e.to_string())?;
+//   Ok(())
+// }
 
 pub fn make_dir(app: AppHandle, dir_name: String) -> Result<(), String> {
   let path = get_storage_dir(app)?.join(dir_name);

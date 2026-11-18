@@ -195,8 +195,39 @@ const describeRejection = (reason: RejectReason): string => {
       return "That wire no longer exists";
     case "not_supported":
       return reason.detail;
-    case "validation":
+    case "validation": {
+      const [error] = reason.errors;
+
+      if (!error) {
+        return "That connection is not valid";
+      }
+
+      if ("width_mismatch" in error) {
+        return `Bus width mismatch: expected ${error.width_mismatch.expected} bit(s), found ${error.width_mismatch.found}`;
+      }
+
+      if ("value_width_mismatch" in error) {
+        return `Value width mismatch: expected ${error.value_width_mismatch.expected} bit(s), found ${error.value_width_mismatch.found}`;
+      }
+
+      if ("multiple_drivers" in error) {
+        return "Only one output can drive a net";
+      }
+
+      if ("direction_mismatch" in error) {
+        return "Connect an output pin to an input pin";
+      }
+
+      if ("cycle" in error) {
+        return "That connection would create a loop";
+      }
+
+      if ("unknown_pin" in error) {
+        return "That pin no longer exists";
+      }
+
       return "That connection is not valid";
+    }
     default:
       return `Could not update the circuit (${reason.type
         .split("_")

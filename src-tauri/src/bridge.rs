@@ -25,7 +25,7 @@ use crate::{
       value::LogicValue,
     },
     simulator::Simulator,
-    validation::{validate_directions, validate_widths, ValidationError},
+    validation::{validate_directions, validate_net_widths, validate_widths, ValidationError},
   },
   subscription::{SubscriptionManager, SubscriptionSnapshot},
 };
@@ -533,6 +533,20 @@ fn connect(
   circuit.add_wire(Wire::new(wire_id, from_pin, to_pin));
   circuit.rebuild_nets();
 
+  let net_errors = circuit
+    .nets
+    .values()
+    .find(|net| net.members.contains(&from_pin))
+    .map(|net| validate_net_widths(circuit, net))
+    .unwrap_or_default();
+
+  if !net_errors.is_empty() {
+    circuit.wires.remove(&wire_id);
+    circuit.rebuild_nets();
+
+    return Err(RejectReason::validation(net_errors));
+  }
+
   let mut events = vec![Event::WireAdded {
     scope,
     wire_id,
@@ -598,6 +612,18 @@ fn set_input(
     return Err(RejectReason::NotSupported {
       detail: "only driver pins can be toggled".to_string(),
     });
+  }
+
+  if let Some(found) = value.width() {
+    if found != pin.width {
+      return Err(RejectReason::validation(vec![
+        ValidationError::ValueWidthMismatch {
+          pin: pin_id,
+          expected: pin.width,
+          found,
+        },
+      ]));
+    }
   }
 
   let mut events = Vec::new();
@@ -1398,6 +1424,68 @@ mod tests {
   }
 
   #[test]
+  fn connect_rejects_width_mismatch_across_merged_nets() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let first_source = setup_chip(&mut simulator, ChipKind::Not);
+    let first_sink = setup_chip(&mut simulator, ChipKind::Not);
+    let second_source = setup_chip(&mut simulator, ChipKind::Not);
+    let second_sink = setup_chip(&mut simulator, ChipKind::Not);
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: WireId(Uuid::new_v4()),
+            from_pin: first_source[1],
+            to_pin: first_sink[0],
+          },
+          Command::Connect {
+            scope: Scope::Root,
+            wire_id: WireId(Uuid::new_v4()),
+            from_pin: second_source[1],
+            to_pin: second_sink[0],
+          },
+        ],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    simulator.circuit.pins.get_mut(&first_sink[0]).unwrap().width = 4;
+    simulator.circuit.pins.get_mut(&second_source[1]).unwrap().width = 4;
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        2,
+        2,
+        vec![Command::Connect {
+          scope: Scope::Root,
+          wire_id: WireId(Uuid::new_v4()),
+          from_pin: first_source[1],
+          to_pin: second_sink[0],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::Validation { errors },
+        ..
+      }) if errors
+        .iter()
+        .any(|error| matches!(error, ValidationError::WidthMismatch { .. }))
+    ));
+    assert_eq!(simulator.circuit.wires.len(), 2);
+  }
+
+  #[test]
   fn disconnect_removes_wire_and_updates_nets() {
     let mut subscriptions = SubscriptionManager::new();
     let mut simulator = Simulator::new();
@@ -1554,6 +1642,46 @@ mod tests {
     assert_eq!(
       simulator.circuit.pins[&not_pins[1]].value,
       LogicValue::Bit(true)
+    );
+  }
+
+  #[test]
+  fn set_input_rejects_value_width_mismatch() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::SetInput {
+          scope: Scope::Root,
+          pin_id: input_pins[0],
+          value: LogicValue::Bus(vec![true, false]),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::Validation { errors },
+        ..
+      }) if matches!(
+        errors.as_slice(),
+        [ValidationError::ValueWidthMismatch {
+          expected: 1,
+          found: 2,
+          ..
+        }]
+      )
+    ));
+    assert_eq!(
+      simulator.circuit.pins[&input_pins[0]].value,
+      LogicValue::Bit(false)
     );
   }
 
