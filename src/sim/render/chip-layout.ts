@@ -48,6 +48,7 @@ const CHIP_LAYOUTS: Record<string, ChipLayout> = {
   splitter: { label: "SPLIT", width: 110, height: 80, inputs: 1, outputs: 4 },
   merger: { label: "MERGE", width: 110, height: 80, inputs: 4, outputs: 1 },
   clock: { label: "CLK", width: 70, height: 50, inputs: 0, outputs: 1 },
+  seg7: { label: "7SEG", width: 100, height: 160, inputs: 7, outputs: 0 },
 };
 
 const FALLBACK_LAYOUT: ChipLayout = {

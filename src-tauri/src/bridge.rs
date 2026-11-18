@@ -2355,6 +2355,41 @@ mod tests {
   }
 
   #[test]
+  fn led_and_seg7_accept_expected_pins() {
+    let mut simulator = Simulator::new();
+
+    let seg_specs = pin_specs(&ChipKind::Seg7);
+    assert_eq!(seg_specs.len(), 7);
+    assert!(seg_specs.iter().all(|pin| pin.dir == PinDir::In));
+
+    let seg_id = ChipInstId(Uuid::new_v4());
+    add_chip(
+      &mut simulator,
+      Scope::Root,
+      seg_id,
+      ChipKind::Seg7,
+      &seg_specs,
+    )
+    .unwrap();
+
+    assert_eq!(simulator.circuit.chips[&seg_id].kind, ChipKind::Seg7);
+
+    for spec in seg_specs.iter() {
+      assert_eq!(simulator.circuit.pins[&spec.id].width, 1);
+    }
+
+    let defs = simulator.defs.clone();
+    let changes = settle(
+      &mut simulator.circuit,
+      &defs,
+      &HashMap::new(),
+      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+    );
+
+    assert!(changes.is_empty());
+  }
+
+  #[test]
   fn set_sim_speed_emits_sim_state() {
     let mut subscriptions = SubscriptionManager::new();
     let mut simulator = Simulator::new();

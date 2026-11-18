@@ -165,6 +165,64 @@ const drawPin = (
   ctx.stroke();
 };
 
+const isBitValueHigh = (value: LogicValue | undefined) =>
+  typeof value === "object" &&
+  value !== null &&
+  "Bit" in value &&
+  value.Bit;
+
+const SEG7_SEGMENTS: [number, number, number, number][] = [
+  [0.3, 0.1, 0.7, 0.1],
+  [0.8, 0.15, 0.8, 0.45],
+  [0.8, 0.55, 0.8, 0.86],
+  [0.3, 0.90, 0.7, 0.90],
+  [0.2, 0.55, 0.2, 0.86],
+  [0.2, 0.15, 0.2, 0.45],
+  [0.3, 0.5, 0.7, 0.5],
+];
+
+const drawSeg7 = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  values: (LogicValue | undefined)[],
+) => {
+  ctx.save();
+  ctx.lineCap = "round";
+
+  const lineWidth = Math.max(2, Math.min(width * 0.12, height * 0.05));
+  const borderWidth = 1;
+
+  for (const [index, [x1, y1, x2, y2]] of SEG7_SEGMENTS.entries()) {
+    const on = isBitValueHigh(values[index]);
+
+    const sx1 = x + width * x1;
+    const sy1 = y + height * y1;
+    const sx2 = x + width * x2;
+    const sy2 = y + height * y2;
+
+    ctx.globalAlpha = on ? 1 : 0.4;
+
+    ctx.beginPath();
+    ctx.moveTo(sx1, sy1);
+    ctx.lineTo(sx2, sy2);
+    ctx.lineWidth = lineWidth + borderWidth * 2;
+    ctx.strokeStyle = toRgb(theme.black);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(sx1, sy1);
+    ctx.lineTo(sx2, sy2);
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = on ? toRgb(theme.green) : toRgb(theme.black);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+};
+
 const CanvasProvider = ({ children }: { children: ReactNode }) => {
   const { world, toScreen } = useWorld();
   const { defs } = useChips();
@@ -323,11 +381,19 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
       ctx.strokeStyle = toRgb(theme.borderPrimary);
       ctx.stroke();
 
-      ctx.fillStyle = toRgb(theme.black);
-      ctx.font = `${Math.max(10, 14 * zoom)}px Lexend, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(layout.label, topLeft.x + width / 2, topLeft.y + height / 2);
+      if (chip.kind === "seg7") {
+        const inputValues = chip.pins
+          .filter((pin) => pin.dir === "In" || pin.dir === "InOut")
+          .map((pin) => pinValues[pin.id]);
+
+        drawSeg7(ctx, topLeft.x, topLeft.y, width, height, inputValues);
+      } else {
+        ctx.fillStyle = toRgb(theme.black);
+        ctx.font = `${Math.max(10, 14 * zoom)}px Lexend, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(layout.label, topLeft.x + width / 2, topLeft.y + height / 2);
+      }
 
       const pinRadius = Math.max(2, 5 * zoom);
 
