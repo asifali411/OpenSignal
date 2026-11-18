@@ -26,6 +26,7 @@ type ChipKind =
   | "xnor"
   | "splitter"
   | "merger"
+  | "clock"
   | { custom: string };
 
 type ValidationError =

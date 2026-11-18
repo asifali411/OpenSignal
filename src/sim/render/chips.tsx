@@ -55,6 +55,7 @@ interface ChipsContextValue {
   pendingPinId: PinId | null;
   activeScope: Scope;
   openDef: ChipViewDef | null;
+  simState: SimState;
   placeChip: (kind: ChipKind) => Promise<void>;
   moveChip: (chipId: ChipInstId, x: number, y: number) => void;
   openChip: (defId: ChipDefId) => Promise<void>;
@@ -63,6 +64,8 @@ interface ChipsContextValue {
   disconnectWire: (wireId: WireId) => Promise<void>;
   setInput: (pinId: PinId, value: LogicValue) => Promise<void>;
   toggleInput: (chipId: ChipInstId) => Promise<void>;
+  setSimSpeed: (ticksPerSecond: number) => Promise<void>;
+  stepSim: (ticks: number) => Promise<void>;
   saveChip: (name: string) => Promise<ChipDefId | null>;
 }
 
@@ -99,6 +102,12 @@ const chipColor = (kind: ChipKind, defs: ChipDefLookup): ViewColor => {
 };
 
 type ScopeValues = Record<string, Record<string, LogicValue>>;
+
+type SimState = {
+  running: boolean;
+  tick: number;
+  ticksPerSecond: number;
+};
 
 const scopeKey = (scope: Scope) =>
   scope.type === "root" ? "root" : `chip:${scope.defId}`;
@@ -208,6 +217,11 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const [subscriptions, setSubscriptions] =
     useState<SubscriptionSnapshot | null>(null);
   const [pendingPinId, setPendingPinId] = useState<PinId | null>(null);
+  const [simState, setSimState] = useState<SimState>({
+    running: false,
+    tick: 0,
+    ticksPerSecond: 1,
+  });
   const { world } = useWorld();
   const { addToast } = useToast();
   const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
@@ -406,6 +420,14 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           updateWires(activeScopeRef.current, (previous) =>
             previous.filter((wire) => wire.id !== event.wireId),
           );
+        } else if (event.type === "sim_state") {
+          setSimState({
+            running: event.running,
+            tick: event.tick,
+            ticksPerSecond: event.ticksPerSecond,
+          });
+        } else if (event.type === "tick") {
+          setSimState((previous) => ({ ...previous, tick: event.tick }));
         }
       }
 
@@ -437,6 +459,42 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       unlisten?.();
     };
   }, [addToast]);
+
+  useEffect(() => {
+    if (!simState.running || simState.ticksPerSecond <= 0) {
+      return;
+    }
+
+    let disposed = false;
+    let timer: number | undefined;
+    const interval = Math.max(1000 / simState.ticksPerSecond, 8);
+
+    const run = async () => {
+      if (disposed) {
+        return;
+      }
+
+      try {
+        await submitCommands([{ type: "step", ticks: 1 }]);
+      } catch (error) {
+        console.error("Failed to step the simulation:", error);
+      }
+
+      if (!disposed) {
+        timer = window.setTimeout(run, interval);
+      }
+    };
+
+    timer = window.setTimeout(run, interval);
+
+    return () => {
+      disposed = true;
+
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [simState.running, simState.ticksPerSecond]);
 
   const placeChip = useCallback(
     async (kind: ChipKind) => {
@@ -717,6 +775,40 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     [chips, pinValues, setInput],
   );
 
+  const setSimSpeed = useCallback(
+    async (ticksPerSecond: number) => {
+      try {
+        const batch = await submitCommands([
+          { type: "set_sim_speed", ticksPerSecond },
+        ]);
+
+        const rejected = batch.events.find(
+          (event) => event.type === "rejected",
+        );
+
+        if (rejected && rejected.type === "rejected") {
+          addToast(describeRejection(rejected.reason), { variant: "error" });
+        }
+      } catch (error) {
+        console.error("Failed to change simulation speed:", error);
+        addToast("Failed to change simulation speed", { variant: "error" });
+      }
+    },
+    [addToast],
+  );
+
+  const stepSim = useCallback(
+    async (ticks: number) => {
+      try {
+        await submitCommands([{ type: "step", ticks }]);
+      } catch (error) {
+        console.error("Failed to step the simulation:", error);
+        addToast("Failed to step the simulation", { variant: "error" });
+      }
+    },
+    [addToast],
+  );
+
   const openChip = useCallback(
     async (defId: ChipDefId) => {
       if (openDefIdValue === defId) {
@@ -919,6 +1011,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       pendingPinId,
       activeScope,
       openDef,
+      simState,
       placeChip,
       moveChip,
       openChip,
@@ -927,6 +1020,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       disconnectWire,
       setInput,
       toggleInput,
+      setSimSpeed,
+      stepSim,
       saveChip,
     }),
     [
@@ -939,6 +1034,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       pendingPinId,
       activeScope,
       openDef,
+      simState,
       placeChip,
       moveChip,
       openChip,
@@ -947,6 +1043,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       disconnectWire,
       setInput,
       toggleInput,
+      setSimSpeed,
+      stepSim,
       saveChip,
     ],
   );

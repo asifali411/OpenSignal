@@ -20,6 +20,7 @@ const DEFAULT_TRAY_CATEGORIES: ChipTrayCategory[] = [
     items: [
       { name: "IN", kind: "in1" },
       { name: "OUT", kind: "out1" },
+      { name: "CLOCK", kind: "clock" },
     ],
   },
   {
