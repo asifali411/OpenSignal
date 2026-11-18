@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ChevronDown,
   CircuitBoard,
   Cpu,
   Info,
@@ -12,15 +13,19 @@ import {
   Undo2,
 } from "lucide-react";
 import styles from "../../Workspace.module.css";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useChips } from "@/sim/render/chips";
+
+const SPEED_OPTIONS = [1, 5, 10, 20, 50];
 
 const WorkspaceHeader = () => {
 
   const navigate = useNavigate();
   const [chipName, setChipName] = useState("unnamed-chip");
   const [speed, setSpeed] = useState(5);
+  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const speedRef = useRef<HTMLDivElement>(null);
   const { saveChip, openDef, closeChip, simState, setSimSpeed, stepSim } =
     useChips();
 
@@ -39,6 +44,29 @@ const WorkspaceHeader = () => {
       void setSimSpeed(ticksPerSecond);
     }
   };
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        speedRef.current &&
+        !speedRef.current.contains(event.target as Node)
+      ) {
+        setSpeedMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSpeedMenuOpen(false);
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   return (
     <header className={styles.topbar}>
@@ -96,20 +124,46 @@ const WorkspaceHeader = () => {
           <StepForward strokeWidth={1.5} size={18} />
         </button>
 
-        <div className={styles.speedControlWrapper}>
-          <select
-            id="clock-speed-control"
-            className={styles.toolbar__speed}
-            value={speed}
+        <div className={styles.speedControlWrapper} ref={speedRef}>
+          <button
+            type="button"
+            className={`${styles.chipTray__categoryBtn} ${
+              speedMenuOpen ? styles.chipTray__categoryBtnActive : ""
+            }`}
+            aria-expanded={speedMenuOpen}
             title="Simulation speed (ticks per second)"
-            onChange={(event) => handleSpeedChange(Number(event.target.value))}
+            onClick={() => setSpeedMenuOpen(!speedMenuOpen)}
           >
-            {[1, 5, 10, 20, 50].map((value) => (
-              <option key={value} value={value}>
-                {value} tps
-              </option>
-            ))}
-          </select>
+            <span>{speed} tps</span>
+            <ChevronDown
+              strokeWidth={1.5}
+              size={14}
+              className={`${styles.chipTray__chevron} ${
+                speedMenuOpen ? styles.chipTray__chevronOpen : ""
+              }`}
+            />
+          </button>
+
+          {speedMenuOpen && (
+            <div className={styles.speedControl__dropdown} role="menu">
+              {SPEED_OPTIONS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="menuitem"
+                  className={`${styles.chipTray__dropdownItem} ${
+                    value === speed ? styles.chipTray__dropdownItemActive : ""
+                  }`}
+                  onClick={() => {
+                    handleSpeedChange(value);
+                    setSpeedMenuOpen(false);
+                  }}
+                >
+                  {value} tps
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className={styles.toolbar__divider} />

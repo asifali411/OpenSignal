@@ -143,7 +143,7 @@
   display: block;
 }
 
-.chipTray, .speedControlWrapper {
+.chipTray {
   width: 100%;
   background-color: var(--color-surface);
   padding: var(--space-3);
@@ -208,7 +208,7 @@
   color: var(--color-primary);
 }
 
-.chipTray__dropdown, .toolbar__speed {
+.chipTray__dropdown, .speedControl__dropdown {
   position: absolute;
   left: 0;
   min-width: 100px;
@@ -227,7 +227,12 @@
 
 .chipTray__dropdown {
   bottom: calc(100% + var(--space-2));
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-soft);
+}
+
+.speedControl__dropdown {
+  top: calc(100% + var(--space-2));
+  box-shadow: var(--shadow-soft);
 }
 
 @keyframes chipTrayDropdownIn {
@@ -256,6 +261,10 @@
 .chipTray__dropdownItem:hover {
   background-color: var(--color-bg);
   color: var(--color-accent);
+}
+
+.chipTray__dropdownItemActive {
+  color: var(--color-primary);
 }
 
 .chipTray__dropdownEmpty {
