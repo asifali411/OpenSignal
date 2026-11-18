@@ -23,7 +23,7 @@
   padding: var(--space-4) var(--space-5);
   background: var(--color-card);
   border: 1px solid var(--color-border-primary);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   overflow: hidden;
   animation: enter 220ms cubic-bezier(0.16, 1, 0.3, 1);
