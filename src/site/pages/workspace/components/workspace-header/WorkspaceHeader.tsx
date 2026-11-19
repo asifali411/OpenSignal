@@ -95,7 +95,13 @@ const WorkspaceHeader = () => {
         <span className={styles.topbar__brandName}>OpenSignal</span>
       </div>
 
-      <form className={styles.topbar__chipNameForm}>
+      <form
+        className={styles.topbar__chipNameForm}
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleSaveChip();
+        }}
+      >
         <input
           className={styles.topbar__chipNameInput}
           type="text"

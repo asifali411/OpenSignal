@@ -1147,6 +1147,11 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         return null;
       }
 
+      if (defs.find((c => c.name == name))) {
+        addToast(`Chip with name '${name}' already exists`, { variant: "error" });
+        return null;
+      }
+
       const boundaryPins = rootChips.flatMap((chip) => {
         if (chip.kind === "in1") {
           return chip.pins.filter(
