@@ -61,6 +61,7 @@ interface ChipsContextValue {
   openDef: ChipViewDef | null;
   simState: SimState;
   placeChip: (kind: ChipKind) => Promise<void>;
+  removeChip: (chipId: ChipInstId) => Promise<void>;
   moveChip: (chipId: ChipInstId, x: number, y: number) => void;
   openChip: (defId: ChipDefId) => Promise<void>;
   closeChip: () => Promise<void>;
@@ -422,11 +423,39 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         );
       };
 
+      const updateChips = (
+        scope: Scope,
+        updater: (previous: ChipViewInst[]) => ChipViewInst[],
+      ) => {
+        if (scope.type === "root") {
+          setRootChips(updater);
+          return;
+        }
+
+        setDefs((previous) =>
+          previous.map((def) =>
+            def.id === scope.defId
+              ? {
+                  ...def,
+                  layout: {
+                    ...def.layout,
+                    instances: updater(def.layout.instances),
+                  },
+                }
+              : def,
+          ),
+        );
+      };
+
       for (const event of batch.events) {
         if (event.type === "set_pin") {
           recordValue(pins, event.scope, event.pinId, event.value);
         } else if (event.type === "set_net") {
           recordValue(nets, event.scope, event.netId, event.value);
+        } else if (event.type === "chip_removed") {
+          updateChips(event.scope, (previous) =>
+            previous.filter((chip) => chip.id !== event.chipId),
+          );
         } else if (event.type === "wire_added") {
           updateWires(event.scope, (previous) => {
             const existing = previous.find(
@@ -695,6 +724,53 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       });
     },
     [setActiveChips],
+  );
+
+  const removeChip = useCallback(
+    async (chipId: ChipInstId) => {
+      const chip = chips.find((candidate) => candidate.id === chipId);
+      const pinIds = new Set(chip?.pins.map((pin) => pin.id) ?? []);
+
+      try {
+        const batch = await submitCommands([
+          { type: "remove_chip", scope: activeScope, chipId },
+        ]);
+
+        const rejected = batch.events.find(
+          (event) => event.type === "rejected",
+        );
+
+        if (rejected && rejected.type === "rejected") {
+          addToast(describeRejection(rejected.reason), { variant: "error" });
+          return;
+        }
+
+        const removed = batch.events.find(
+          (event) => event.type === "chip_removed" && event.chipId === chipId,
+        );
+
+        if (!removed || removed.type !== "chip_removed") {
+          addToast("Chip removal was not confirmed", { variant: "error" });
+          return;
+        }
+
+        setActiveChips((previous) =>
+          previous.filter((candidate) => candidate.id !== chipId),
+        );
+        setActiveWires((previous) =>
+          previous.filter(
+            (wire) => !pinIds.has(wire.fromPin) && !pinIds.has(wire.toPin),
+          ),
+        );
+        setPendingPinId((previous) =>
+          previous && pinIds.has(previous) ? null : previous,
+        );
+      } catch (error) {
+        console.error("Failed to remove chip:", error);
+        addToast("Failed to remove chip", { variant: "error" });
+      }
+    },
+    [activeScope, addToast, chips, setActiveChips, setActiveWires],
   );
 
   const connectPin = useCallback(
@@ -1220,6 +1296,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       openDef,
       simState,
       placeChip,
+      removeChip,
       moveChip,
       openChip,
       closeChip,
@@ -1244,6 +1321,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       openDef,
       simState,
       placeChip,
+      removeChip,
       moveChip,
       openChip,
       closeChip,

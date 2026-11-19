@@ -92,6 +92,7 @@ fn apply_command(
       kind,
       pins,
     } => add_chip(simulator, *scope, *chip_id, kind.clone(), pins),
+    Command::RemoveChip { scope, chip_id } => remove_chip(simulator, *scope, *chip_id),
     Command::Connect {
       scope,
       wire_id,
@@ -118,7 +119,6 @@ fn apply_command(
       set_sim_speed(simulator, *ticks_per_second)
     }
     Command::Step { ticks } => step_simulation(simulator, *ticks),
-    _ => Ok(Vec::new()),
   };
 
   let mut events = result?;
@@ -133,6 +133,7 @@ fn apply_command(
 fn mutated_definition(command: &Command) -> Option<ChipDefId> {
   let scope = match command {
     Command::AddChip { scope, .. }
+    | Command::RemoveChip { scope, .. }
     | Command::Connect { scope, .. }
     | Command::Disconnect { scope, .. }
     | Command::SetInput { scope, .. } => *scope,
@@ -446,6 +447,52 @@ fn add_chip(
       value: pin.value.clone(),
     });
   }
+
+  Ok(events)
+}
+
+fn remove_chip(
+  simulator: &mut Simulator,
+  scope: Scope,
+  chip_id: ChipInstId,
+) -> Result<Vec<Event>, RejectReason> {
+  let circuit = scope_circuit_mut(simulator, scope)?;
+
+  if !circuit.chips.contains_key(&chip_id) {
+    return Err(RejectReason::UnknownChip { chip_id });
+  }
+
+  let pin_ids: HashSet<PinId> = circuit
+    .pins
+    .iter()
+    .filter(|(_, pin)| pin.chip == chip_id)
+    .map(|(pin_id, _)| *pin_id)
+    .collect();
+
+  let wire_ids: Vec<WireId> = circuit
+    .wires
+    .iter()
+    .filter(|(_, wire)| {
+      pin_ids.contains(&wire.from_pin) || pin_ids.contains(&wire.to_pin)
+    })
+    .map(|(wire_id, _)| *wire_id)
+    .collect();
+
+  circuit.chips.remove(&chip_id);
+  for pin_id in &pin_ids {
+    circuit.pins.remove(pin_id);
+  }
+  for wire_id in &wire_ids {
+    circuit.wires.remove(wire_id);
+  }
+  circuit.rebuild_nets();
+
+  let mut events = vec![Event::ChipRemoved { scope, chip_id }];
+  events.extend(
+    wire_ids
+      .into_iter()
+      .map(|wire_id| Event::WireRemoved { scope, wire_id }),
+  );
 
   Ok(events)
 }
@@ -1483,6 +1530,99 @@ mod tests {
         .any(|error| matches!(error, ValidationError::WidthMismatch { .. }))
     ));
     assert_eq!(simulator.circuit.wires.len(), 2);
+  }
+
+  #[test]
+  fn remove_chip_removes_pins_and_attached_wires() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let source_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let sink_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let wire_id = WireId(Uuid::new_v4());
+    let source_chip = simulator.circuit.pins[&source_pins[0]].chip;
+    let sink_chip = simulator.circuit.pins[&sink_pins[0]].chip;
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::Connect {
+          scope: Scope::Root,
+          wire_id,
+          from_pin: source_pins[1],
+          to_pin: sink_pins[0],
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        2,
+        1,
+        vec![Command::RemoveChip {
+          scope: Scope::Root,
+          chip_id: source_chip,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::ChipRemoved {
+          scope: Scope::Root,
+          chip_id: source_chip,
+        },
+        Event::WireRemoved {
+          scope: Scope::Root,
+          wire_id,
+        },
+        Event::Ack,
+      ]
+    );
+    assert!(!simulator.circuit.chips.contains_key(&source_chip));
+    assert!(simulator.circuit.chips.contains_key(&sink_chip));
+    assert!(simulator
+      .circuit
+      .pins
+      .values()
+      .all(|pin| pin.chip == sink_chip));
+    assert!(simulator.circuit.wires.is_empty());
+  }
+
+  #[test]
+  fn remove_unknown_chip_is_rejected() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let chip_id = ChipInstId(Uuid::new_v4());
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::RemoveChip {
+          scope: Scope::Root,
+          chip_id,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      events.events,
+      vec![
+        Event::Rejected {
+          seq: 0,
+          reason: RejectReason::UnknownChip { chip_id },
+        },
+        Event::Ack,
+      ]
+    );
   }
 
   #[test]

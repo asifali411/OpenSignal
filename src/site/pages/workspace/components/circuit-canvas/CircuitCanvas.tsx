@@ -30,6 +30,7 @@ const CircuitCanvas = () => {
     pinValues,
     pendingPinId,
     openChip,
+    removeChip,
     connectPin,
     disconnectWire,
     toggleInput,
@@ -40,6 +41,7 @@ const CircuitCanvas = () => {
   const pinValuesRef = useRef(pinValues);
   const pendingPinIdRef = useRef(pendingPinId);
   const openChipRef = useRef(openChip);
+  const removeChipRef = useRef(removeChip);
   const connectPinRef = useRef(connectPin);
   const disconnectWireRef = useRef(disconnectWire);
   const toggleInputRef = useRef(toggleInput);
@@ -49,6 +51,7 @@ const CircuitCanvas = () => {
   pinValuesRef.current = pinValues;
   pendingPinIdRef.current = pendingPinId;
   openChipRef.current = openChip;
+  removeChipRef.current = removeChip;
   connectPinRef.current = connectPin;
   disconnectWireRef.current = disconnectWire;
   toggleInputRef.current = toggleInput;
@@ -91,6 +94,10 @@ const CircuitCanvas = () => {
             defsRef.current,
           );
 
+      if (!mouse.drag.active) {
+        canvas.style.cursor = hover ? "pointer" : "default";
+      }
+
       clearCanvas(ctx, canvas.width, canvas.height);
       drawBackground(ctx, canvas, config.pref.grid);
       drawWires(
@@ -117,6 +124,46 @@ const CircuitCanvas = () => {
       if (chipHit && typeof chipHit.kind !== "string") {
         void openChipRef.current(chipHit.kind.custom);
       }
+    };
+
+    const isEditableTarget = (target: EventTarget | null) => {
+      const element = target as HTMLElement | null;
+
+      return (
+        !!element &&
+        (element.tagName === "INPUT" ||
+          element.tagName === "TEXTAREA" ||
+          element.isContentEditable)
+      );
+    };
+
+    const handleDeleteKey = (event: KeyboardEvent) => {
+      if (event.key !== "Delete" && event.key !== "Backspace") {
+        return;
+      }
+
+      if (
+        event.repeat ||
+        mouse.drag.active ||
+        isEditableTarget(event.target)
+      ) {
+        return;
+      }
+
+      const point = toWorld(canvas, mouse.position.x, mouse.position.y);
+      const hover = findHoverTarget(
+        chipsRef.current,
+        point,
+        10 / world.camera.zoom,
+        defsRef.current,
+      );
+
+      if (!hover) {
+        return;
+      }
+
+      event.preventDefault();
+      void removeChipRef.current(hover.chip.id);
     };
 
     const handleCanvasClick = (event: MouseEvent) => {
@@ -166,6 +213,7 @@ const CircuitCanvas = () => {
     resizeCanvas();
 
     window.addEventListener("resize", resizeCanvas);
+    window.addEventListener("keydown", handleDeleteKey);
     canvas.addEventListener("click", handleCanvasClick);
     canvas.addEventListener("dblclick", handleCanvasDoubleClick);
     mouse.start(canvas);
@@ -183,6 +231,7 @@ const CircuitCanvas = () => {
 
     return () => {
       window.removeEventListener("resize", resizeCanvas);
+      window.removeEventListener("keydown", handleDeleteKey);
       canvas.removeEventListener("click", handleCanvasClick);
       canvas.removeEventListener("dblclick", handleCanvasDoubleClick);
       mouse.stop();
