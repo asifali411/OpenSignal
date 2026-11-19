@@ -80,6 +80,7 @@ const GRID_SIZE = 25;
 const PLACEMENT_STAGGER = 10;
 const ROOT_SCOPE: Scope = { type: "root" };
 const EMPTY_VALUES: Record<string, LogicValue> = {};
+const AUTOSAVE_DELAY_MS = 1500;
 
 const colorFromKey = (key: string): ViewColor => {
   const [red, green, blue] = colorFromString(key);
@@ -262,6 +263,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const { config } = useConfig();
   const { addToast } = useToast();
   const loadedProjectId = useRef<string | null>(null);
+  const autosaveProjectId = useRef<string | null>(null);
   const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
   const openDef = useMemo(
     () => (openDefId ? defs.find((def) => def.id === openDefId) ?? null : null),
@@ -553,6 +555,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     }
 
     loadedProjectId.current = projectId;
+    autosaveProjectId.current = null;
 
     const load = async () => {
       try {
@@ -565,6 +568,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         applyLoadedProject(loaded);
         await setVisibleScopes([ROOT_SCOPE]);
         setSubscriptions(await getSubscriptions());
+        autosaveProjectId.current = projectId;
       } catch (error) {
         console.error("Failed to load project:", error);
         addToast("Failed to load project", { variant: "error" });
@@ -1114,15 +1118,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     [addToast, defLookup, openDefIdValue, rootChips, rootWires],
   );
 
-  const saveProject = useCallback(async () => {
-    const projectId = config?.id;
-
-    if (!projectId) {
-      addToast("Open a project before saving", { variant: "error" });
-      return;
-    }
-
-    const view: ProjectView = {
+  const buildProjectView = useCallback(
+    (): ProjectView => ({
       root: {
         instances: rootChips,
         wires: rootWires.filter((wire) => !wire.pending),
@@ -1139,16 +1136,76 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         y: world.camera.y,
         zoom: world.camera.zoom,
       },
-    };
+    }),
+    [defs, rootChips, rootWires, world.camera],
+  );
+
+  const buildProjectViewRef = useRef(buildProjectView);
+  buildProjectViewRef.current = buildProjectView;
+
+  const saveProject = useCallback(async () => {
+    const projectId = config?.id;
+
+    if (!projectId) {
+      addToast("Open a project before saving", { variant: "error" });
+      return;
+    }
 
     try {
-      await saveProjectFile(projectId, view);
+      await saveProjectFile(projectId, buildProjectView());
       addToast("Project saved", { variant: "success" });
     } catch (error) {
       console.error("Failed to save project:", error);
       addToast("Failed to save project", { variant: "error" });
     }
-  }, [addToast, config?.id, defs, rootChips, rootWires, world.camera]);
+  }, [addToast, buildProjectView, config?.id]);
+
+  useEffect(() => {
+    const projectId = config?.id;
+
+    if (!projectId || autosaveProjectId.current !== projectId) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (autosaveProjectId.current !== projectId) {
+        return;
+      }
+
+      saveProjectFile(projectId, buildProjectViewRef.current()).catch(
+        (error) => {
+          console.error("Failed to autosave project:", error);
+        },
+      );
+    }, AUTOSAVE_DELAY_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [config?.id, defs, rootChips, rootWires, world.camera]);
+
+  useEffect(() => {
+    const flushAutosave = () => {
+      if (document.visibilityState !== "hidden") {
+        return;
+      }
+
+      const projectId = config?.id;
+
+      if (!projectId || autosaveProjectId.current !== projectId) {
+        return;
+      }
+
+      saveProjectFile(projectId, buildProjectViewRef.current()).catch(
+        (error) => {
+          console.error("Failed to autosave project:", error);
+        },
+      );
+    };
+
+    document.addEventListener("visibilitychange", flushAutosave);
+
+    return () =>
+      document.removeEventListener("visibilitychange", flushAutosave);
+  }, [config?.id]);
 
   const value = useMemo<ChipsContextValue>(
     () => ({
