@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   ChevronDown,
   CircuitBoard,
   Cpu,
@@ -17,6 +16,7 @@ import styles from "../../Workspace.module.css";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useChips } from "@/sim/render/chips";
+import { ConfirmDialog } from "@/site/components/dialog/confirm-dialog/ConfirmDialog";
 
 const SPEED_OPTIONS = [1, 5, 10, 20, 50];
 
@@ -26,12 +26,13 @@ const WorkspaceHeader = () => {
   const [chipName, setChipName] = useState("unnamed-chip");
   const [speed, setSpeed] = useState(5);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [confirmNewChip, setConfirmNewChip] = useState(false);
   const speedRef = useRef<HTMLDivElement>(null);
   const {
+    newChip,
     saveChip,
     saveProject,
     openDef,
-    closeChip,
     simState,
     setSimSpeed,
     stepSim,
@@ -39,6 +40,12 @@ const WorkspaceHeader = () => {
 
   const handleSaveChip = () => {
     void saveChip(chipName);
+  };
+
+  const handleNewChip = async () => {
+    setConfirmNewChip(false);
+    await newChip();
+    setChipName("unnamed-chip");
   };
 
   const toggleRunning = () => {
@@ -77,7 +84,8 @@ const WorkspaceHeader = () => {
   }, []);
 
   return (
-    <header className={styles.topbar}>
+    <>
+      <header className={styles.topbar}>
       <div className={styles.topbar__brand} onClick={() => navigate("/")}>
         <CircuitBoard
           strokeWidth={1.5}
@@ -87,22 +95,11 @@ const WorkspaceHeader = () => {
         <span className={styles.topbar__brandName}>OpenSignal</span>
       </div>
 
-      {openDef && (
-        <button
-          type="button"
-          className={styles.toolbar__btn}
-          onClick={() => void closeChip()}
-        >
-          <ArrowLeft strokeWidth={1.5} size={18} />
-          <span>{openDef.name}</span>
-        </button>
-      )}
-
       <form className={styles.topbar__chipNameForm}>
         <input
           className={styles.topbar__chipNameInput}
           type="text"
-          value={chipName}
+          value={openDef ? openDef.name : chipName}
           onChange={(event) => setChipName(event.target.value)}
         />
       </form>
@@ -195,7 +192,11 @@ const WorkspaceHeader = () => {
           <span>Save</span>
         </button>
 
-        <button type="button" className={styles.toolbar__btn}>
+        <button
+          type="button"
+          className={styles.toolbar__btn}
+          onClick={() => setConfirmNewChip(true)}
+        >
           <Plus strokeWidth={1.5} size={18} />
           <span>New chip</span>
         </button>
@@ -224,6 +225,17 @@ const WorkspaceHeader = () => {
         </button>
       </div>
     </header>
+
+    <ConfirmDialog
+      isOpen={confirmNewChip}
+      title="Start a new chip?"
+      description="This clears the current canvas so you can design a new chip from a blank slate. Existing saved chips are kept."
+      confirmText="New chip"
+      cancelText="Cancel"
+      onConfirm={() => void handleNewChip()}
+      onCancel={() => setConfirmNewChip(false)}
+    />
+    </>
   );
 };
 

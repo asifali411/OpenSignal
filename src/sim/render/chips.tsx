@@ -71,6 +71,7 @@ interface ChipsContextValue {
   toggleInput: (chipId: ChipInstId) => Promise<void>;
   setSimSpeed: (ticksPerSecond: number) => Promise<void>;
   stepSim: (ticks: number) => Promise<void>;
+  newChip: () => Promise<void>;
   saveChip: (name: string) => Promise<ChipDefId | null>;
   saveProject: () => Promise<void>;
 }
@@ -1015,18 +1016,18 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         });
         return;
       }
-
+      
       const scope: Scope = { type: "chip", defId };
-
+      
       try {
         const batch = await submitCommands([
           { type: "open_scope", scope },
         ]);
-
+        
         const rejected = batch.events.find(
           (event) => event.type === "rejected",
         );
-
+        
         if (rejected && rejected.type === "rejected") {
           addToast(describeRejection(rejected.reason), { variant: "error" });
           return;
@@ -1035,8 +1036,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         const opened = batch.events.find(
           (event) =>
             event.type === "scope_opened" &&
-            event.scope.type === "chip" &&
-            event.scope.defId === defId,
+          event.scope.type === "chip" &&
+          event.scope.defId === defId,
         );
 
         if (!opened || opened.type !== "scope_opened") {
@@ -1093,6 +1094,42 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       addToast("Failed to close chip", { variant: "error" });
     }
   }, [addToast, openDefIdValue]);
+
+  const newChip = useCallback(async () => {
+    if (openDefIdValue) {
+      await closeChip();
+    }
+
+    const chipIds = rootChips.map((chip) => chip.id);
+
+    if (chipIds.length > 0) {
+      try {
+        const batch = await submitCommands(
+          chipIds.map((chipId) => ({
+            type: "remove_chip" as const,
+            scope: ROOT_SCOPE,
+            chipId,
+          })),
+        );
+
+        const rejected = batch.events.find(
+          (event) => event.type === "rejected",
+        );
+
+        if (rejected && rejected.type === "rejected") {
+          addToast(describeRejection(rejected.reason), { variant: "error" });
+        }
+      } catch (error) {
+        console.error("Failed to clear the workspace:", error);
+        addToast("Failed to start a new chip", { variant: "error" });
+        return;
+      }
+    }
+
+    setRootChips([]);
+    setRootWires([]);
+    setPendingPinId(null);
+  }, [addToast, closeChip, openDefIdValue, rootChips]);
 
   const saveChip = useCallback(
     async (name: string): Promise<ChipDefId | null> => {
@@ -1306,6 +1343,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       toggleInput,
       setSimSpeed,
       stepSim,
+      newChip,
       saveChip,
       saveProject,
     }),
@@ -1331,6 +1369,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       toggleInput,
       setSimSpeed,
       stepSim,
+      newChip,
       saveChip,
       saveProject,
     ],

@@ -142,11 +142,7 @@ const CircuitCanvas = () => {
         return;
       }
 
-      if (
-        event.repeat ||
-        mouse.drag.active ||
-        isEditableTarget(event.target)
-      ) {
+      if (event.repeat || mouse.drag.active || isEditableTarget(event.target)) {
         return;
       }
 
@@ -238,7 +234,7 @@ const CircuitCanvas = () => {
       keyboard.stop();
       cancelAnimationFrame(id);
     };
-  }, [addToast]);
+  }, [addToast, drawChips, drawWires, drawBackground, clearCanvas]);
 
   return (
     <main className={styles.canvasArea}>
