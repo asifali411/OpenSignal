@@ -12,6 +12,7 @@ import type {
   ChipDefId,
   ChipInstId,
   ChipKind,
+  EventBatch,
   LogicValue,
   NetId,
   PinDir,
@@ -60,6 +61,8 @@ interface ChipsContextValue {
   activeScope: Scope;
   openDef: ChipViewDef | null;
   simState: SimState;
+  canUndo: boolean;
+  canRedo: boolean;
   placeChip: (kind: ChipKind) => Promise<void>;
   removeChip: (chipId: ChipInstId) => Promise<void>;
   moveChip: (chipId: ChipInstId, x: number, y: number) => void;
@@ -71,6 +74,8 @@ interface ChipsContextValue {
   toggleInput: (chipId: ChipInstId) => Promise<void>;
   setSimSpeed: (ticksPerSecond: number) => Promise<void>;
   stepSim: (ticks: number) => Promise<void>;
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
   newChip: () => Promise<void>;
   saveChip: (name: string) => Promise<ChipDefId | null>;
   saveProject: () => Promise<void>;
@@ -110,6 +115,33 @@ const chipColor = (kind: ChipKind, defs: ChipDefLookup): ViewColor => {
 };
 
 type ScopeValues = Record<string, Record<string, LogicValue>>;
+
+type LayoutChange = {
+  scope: Scope;
+  addedChips?: ChipViewInst[];
+  removedChips?: ChipViewInst[];
+  addedWires?: WireView[];
+  removedWires?: WireView[];
+};
+
+type LayoutTransaction = {
+  txId: number;
+  changes: LayoutChange[];
+};
+
+const mergeById = <T extends { id: string }>(base: T[], additions: T[]): T[] => {
+  if (additions.length === 0) {
+    return base;
+  }
+
+  const merged = new Map(base.map((item) => [item.id, item]));
+
+  for (const item of additions) {
+    merged.set(item.id, item);
+  }
+
+  return [...merged.values()];
+};
 
 type SimState = {
   running: boolean;
@@ -261,6 +293,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     tick: 0,
     ticksPerSecond: 1,
   });
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
+  const layoutJournal = useRef<Map<number, LayoutTransaction>>(new Map());
   const { world, changeWorld } = useWorld();
   const { config } = useConfig();
   const { addToast } = useToast();
@@ -333,6 +367,117 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       setRootWires(updater);
     },
     [openDefIdValue],
+  );
+
+  const updateScopeChips = useCallback(
+    (scope: Scope, updater: (previous: ChipViewInst[]) => ChipViewInst[]) => {
+      if (scope.type === "root") {
+        setRootChips(updater);
+        return;
+      }
+
+      setDefs((previous) =>
+        previous.map((def) =>
+          def.id === scope.defId
+            ? {
+                ...def,
+                layout: {
+                  ...def.layout,
+                  instances: updater(def.layout.instances),
+                },
+              }
+            : def,
+        ),
+      );
+    },
+    [],
+  );
+
+  const updateScopeWires = useCallback(
+    (scope: Scope, updater: (previous: WireView[]) => WireView[]) => {
+      if (scope.type === "root") {
+        setRootWires(updater);
+        return;
+      }
+
+      setDefs((previous) =>
+        previous.map((def) =>
+          def.id === scope.defId
+            ? {
+                ...def,
+                layout: {
+                  ...def.layout,
+                  wires: updater(def.layout.wires),
+                },
+              }
+            : def,
+        ),
+      );
+    },
+    [],
+  );
+
+  const recordLayoutTx = useCallback(
+    (txId: number, changes: LayoutChange[]) => {
+      if (changes.length === 0) {
+        return;
+      }
+
+      const existing = layoutJournal.current.get(txId);
+
+      if (existing) {
+        existing.changes.push(...changes);
+        return;
+      }
+
+      layoutJournal.current.set(txId, { txId, changes: [...changes] });
+    },
+    [],
+  );
+
+  const applyLayoutTransaction = useCallback(
+    (txId: number, direction: "undo" | "redo") => {
+      const transaction = layoutJournal.current.get(txId);
+
+      if (!transaction) {
+        return;
+      }
+
+      const undo = direction === "undo";
+
+      for (const change of transaction.changes) {
+        const removableChipIds = new Set(
+          (undo ? change.addedChips : change.removedChips)?.map(
+            (chip) => chip.id,
+          ) ?? [],
+        );
+        const readdedChips =
+          (undo ? change.removedChips : change.addedChips) ?? [];
+
+        updateScopeChips(change.scope, (previous) =>
+          mergeById(
+            previous.filter((chip) => !removableChipIds.has(chip.id)),
+            readdedChips,
+          ),
+        );
+
+        const removableWireIds = new Set(
+          (undo ? change.addedWires : change.removedWires)?.map(
+            (wire) => wire.id,
+          ) ?? [],
+        );
+        const readdedWires =
+          (undo ? change.removedWires : change.addedWires) ?? [];
+
+        updateScopeWires(change.scope, (previous) =>
+          mergeById(
+            previous.filter((wire) => !removableWireIds.has(wire.id)),
+            readdedWires,
+          ),
+        );
+      }
+    },
+    [updateScopeChips, updateScopeWires],
   );
 
   useEffect(() => {
@@ -498,6 +643,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           });
         } else if (event.type === "tick") {
           setSimState((previous) => ({ ...previous, tick: event.tick }));
+        } else if (event.type === "history") {
+          setHistory({ canUndo: event.canUndo, canRedo: event.canRedo });
         }
       }
 
@@ -541,6 +688,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       setDefs(view?.defs ?? []);
       setOpenDefId(null);
       setPendingPinId(null);
+      layoutJournal.current.clear();
+      setHistory({ canUndo: false, canRedo: false });
 
       const pins: ScopeValues = {};
       const nets: ScopeValues = {};
@@ -690,16 +839,33 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           return;
         }
 
-        setActiveChips((previous) => [
-          ...previous,
-          { id: chipId, kind, x, y, color, pins },
+        const placedChip: ChipViewInst = {
+          id: chipId,
+          kind,
+          x,
+          y,
+          color,
+          pins,
+        };
+
+        setActiveChips((previous) => [...previous, placedChip]);
+        recordLayoutTx(batch.batchId, [
+          { scope: activeScope, addedChips: [placedChip] },
         ]);
       } catch (error) {
         console.error("Failed to place chip:", error);
         addToast("Failed to place chip", { variant: "error" });
       }
     },
-    [activeScope, addToast, chips.length, defLookup, setActiveChips, world],
+    [
+      activeScope,
+      addToast,
+      chips.length,
+      defLookup,
+      recordLayoutTx,
+      setActiveChips,
+      world,
+    ],
   );
 
   const moveChip = useCallback(
@@ -731,6 +897,9 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     async (chipId: ChipInstId) => {
       const chip = chips.find((candidate) => candidate.id === chipId);
       const pinIds = new Set(chip?.pins.map((pin) => pin.id) ?? []);
+      const removedWires = wires.filter(
+        (wire) => pinIds.has(wire.fromPin) || pinIds.has(wire.toPin),
+      );
 
       try {
         const batch = await submitCommands([
@@ -766,12 +935,27 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         setPendingPinId((previous) =>
           previous && pinIds.has(previous) ? null : previous,
         );
+        recordLayoutTx(batch.batchId, [
+          {
+            scope: activeScope,
+            removedChips: chip ? [chip] : [],
+            removedWires,
+          },
+        ]);
       } catch (error) {
         console.error("Failed to remove chip:", error);
         addToast("Failed to remove chip", { variant: "error" });
       }
     },
-    [activeScope, addToast, chips, setActiveChips, setActiveWires],
+    [
+      activeScope,
+      addToast,
+      chips,
+      recordLayoutTx,
+      setActiveChips,
+      setActiveWires,
+      wires,
+    ],
   );
 
   const connectPin = useCallback(
@@ -810,11 +994,16 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       const fromPin = pendingIsOutput ? pending.pin : target.pin;
       const toPin = pendingIsOutput ? target.pin : pending.pin;
       const wireId = crypto.randomUUID();
+      const wire: WireView = {
+        id: wireId,
+        fromPin: fromPin.id,
+        toPin: toPin.id,
+      };
 
       setPendingPinId(null);
       setActiveWires((previous) => [
         ...previous,
-        { id: wireId, fromPin: fromPin.id, toPin: toPin.id, pending: true },
+        { ...wire, pending: true },
       ]);
 
       const removeOptimisticWire = () =>
@@ -866,21 +1055,33 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         }
 
         setActiveWires((previous) =>
-          previous.map((wire) =>
-            wire.id === wireId ? { ...wire, pending: false } : wire,
+          previous.map((existing) =>
+            existing.id === wireId ? { ...existing, pending: false } : existing,
           ),
         );
+        recordLayoutTx(batch.batchId, [
+          { scope: activeScope, addedWires: [wire] },
+        ]);
       } catch (error) {
         removeOptimisticWire();
         console.error("Failed to connect pins:", error);
         addToast("Failed to connect pins", { variant: "error" });
       }
     },
-    [activeScope, addToast, chips, pendingPinId, setActiveWires],
+    [
+      activeScope,
+      addToast,
+      chips,
+      pendingPinId,
+      recordLayoutTx,
+      setActiveWires,
+    ],
   );
 
   const disconnectWire = useCallback(
     async (wireId: WireId) => {
+      const wire = wires.find((candidate) => candidate.id === wireId);
+
       try {
         const batch = await submitCommands([
           { type: "disconnect", scope: activeScope, wireId },
@@ -905,15 +1106,18 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         }
 
         setActiveWires((previous) =>
-          previous.filter((wire) => wire.id !== wireId),
+          previous.filter((candidate) => candidate.id !== wireId),
         );
         setPendingPinId(null);
+        recordLayoutTx(batch.batchId, [
+          { scope: activeScope, removedWires: wire ? [wire] : [] },
+        ]);
       } catch (error) {
         console.error("Failed to remove wire:", error);
         addToast("Failed to remove wire", { variant: "error" });
       }
     },
-    [activeScope, addToast, setActiveWires],
+    [activeScope, addToast, recordLayoutTx, setActiveWires, wires],
   );
 
   const setInput = useCallback(
@@ -1003,6 +1207,110 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     },
     [addToast],
   );
+
+  const applyHistoryEvent = useCallback((batch: EventBatch) => {
+    const historyEvent = batch.events.find(
+      (event) => event.type === "history",
+    );
+
+    if (historyEvent && historyEvent.type === "history") {
+      setHistory({
+        canUndo: historyEvent.canUndo,
+        canRedo: historyEvent.canRedo,
+      });
+    }
+  }, []);
+
+  const undo = useCallback(async () => {
+    try {
+      const batch = await submitCommands([{ type: "undo" }]);
+      const rejected = batch.events.find(
+        (event) => event.type === "rejected",
+      );
+
+      if (rejected && rejected.type === "rejected") {
+        addToast(describeRejection(rejected.reason), { variant: "error" });
+        return;
+      }
+
+      const undone = batch.events.find((event) => event.type === "undone");
+
+      if (undone && undone.type === "undone") {
+        applyLayoutTransaction(undone.txId, "undo");
+      }
+
+      applyHistoryEvent(batch);
+    } catch (error) {
+      console.error("Failed to undo:", error);
+      addToast("Failed to undo", { variant: "error" });
+    }
+  }, [addToast, applyHistoryEvent, applyLayoutTransaction]);
+
+  const redo = useCallback(async () => {
+    try {
+      const batch = await submitCommands([{ type: "redo" }]);
+      const rejected = batch.events.find(
+        (event) => event.type === "rejected",
+      );
+
+      if (rejected && rejected.type === "rejected") {
+        addToast(describeRejection(rejected.reason), { variant: "error" });
+        return;
+      }
+
+      const redone = batch.events.find((event) => event.type === "redone");
+
+      if (redone && redone.type === "redone") {
+        applyLayoutTransaction(redone.txId, "redo");
+      }
+
+      applyHistoryEvent(batch);
+    } catch (error) {
+      console.error("Failed to redo:", error);
+      addToast("Failed to redo", { variant: "error" });
+    }
+  }, [addToast, applyHistoryEvent, applyLayoutTransaction]);
+
+  useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null) => {
+      const element = target as HTMLElement | null;
+
+      return (
+        !!element &&
+        (element.tagName === "INPUT" ||
+          element.tagName === "TEXTAREA" ||
+          element.isContentEditable)
+      );
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        !config?.id ||
+        isEditableTarget(event.target) ||
+        !(event.ctrlKey || event.metaKey)
+      ) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+
+      if (key === "z") {
+        event.preventDefault();
+
+        if (event.shiftKey) {
+          void redo();
+        } else {
+          void undo();
+        }
+      } else if (key === "y") {
+        event.preventDefault();
+        void redo();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [config?.id, redo, undo]);
 
   const openChip = useCallback(
     async (defId: ChipDefId) => {
@@ -1118,6 +1426,14 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
 
         if (rejected && rejected.type === "rejected") {
           addToast(describeRejection(rejected.reason), { variant: "error" });
+        } else {
+          recordLayoutTx(batch.batchId, [
+            {
+              scope: ROOT_SCOPE,
+              removedChips: rootChips,
+              removedWires: rootWires,
+            },
+          ]);
         }
       } catch (error) {
         console.error("Failed to clear the workspace:", error);
@@ -1129,7 +1445,14 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     setRootChips([]);
     setRootWires([]);
     setPendingPinId(null);
-  }, [addToast, closeChip, openDefIdValue, rootChips]);
+  }, [
+    addToast,
+    closeChip,
+    openDefIdValue,
+    recordLayoutTx,
+    rootChips,
+    rootWires,
+  ]);
 
   const saveChip = useCallback(
     async (name: string): Promise<ChipDefId | null> => {
@@ -1337,6 +1660,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       activeScope,
       openDef,
       simState,
+      canUndo: history.canUndo,
+      canRedo: history.canRedo,
       placeChip,
       removeChip,
       moveChip,
@@ -1348,6 +1673,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       toggleInput,
       setSimSpeed,
       stepSim,
+      undo,
+      redo,
       newChip,
       saveChip,
       saveProject,
@@ -1363,6 +1690,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       activeScope,
       openDef,
       simState,
+      history.canUndo,
+      history.canRedo,
       placeChip,
       removeChip,
       moveChip,
@@ -1374,6 +1703,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       toggleInput,
       setSimSpeed,
       stepSim,
+      undo,
+      redo,
       newChip,
       saveChip,
       saveProject,

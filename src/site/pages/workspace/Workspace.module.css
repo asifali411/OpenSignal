@@ -95,6 +95,15 @@
   background-color: var(--color-bg);
 }
 
+.toolbar__iconBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.toolbar__iconBtn:disabled:hover {
+  background-color: transparent;
+}
+
 .toolbar__iconBtn svg {
   stroke: currentColor;
 }

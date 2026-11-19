@@ -10,7 +10,10 @@ use crate::{
   sim::{
     components::{chip_def::ChipDefLogic, circuit::Circuit},
     evaluation::{settle, MAX_SETTLE_ITERATIONS},
-    primitives::{id::{NetId, PinId}, value::LogicValue},
+    primitives::{
+      id::{NetId, PinId},
+      value::LogicValue,
+    },
     simulator::Simulator,
   },
   subscription::SubscriptionManager,
@@ -46,11 +49,7 @@ impl ProjectLogic {
 
   pub fn apply_to(self, simulator: &mut Simulator) {
     simulator.circuit = self.circuit;
-    simulator.defs = self
-      .defs
-      .into_iter()
-      .map(|def| (def.id, def))
-      .collect();
+    simulator.defs = self.defs.into_iter().map(|def| (def.id, def)).collect();
     simulator.tick = self.tick;
     simulator.ticks_per_second = self.ticks_per_second;
     simulator.running = self.running;
@@ -67,7 +66,12 @@ impl ProjectLogic {
         chip.circuit = None;
       }
       def.circuit.rebuild_nets();
-      settle(&mut def.circuit, &defs, &HashMap::new(), MAX_SETTLE_ITERATIONS);
+      settle(
+        &mut def.circuit,
+        &defs,
+        &HashMap::new(),
+        MAX_SETTLE_ITERATIONS,
+      );
     }
 
     settle(
@@ -152,10 +156,7 @@ fn collect_values(simulator: &Simulator) -> Vec<ScopeValues> {
   defs.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.0.cmp(&b.id.0)));
 
   for def in defs {
-    values.push(scope_values(
-      Scope::Chip { def_id: def.id },
-      &def.circuit,
-    ));
+    values.push(scope_values(Scope::Chip { def_id: def.id }, &def.circuit));
   }
 
   values
@@ -179,8 +180,8 @@ pub fn save_project(
   let component_count = simulator.circuit.chips.len() as u32;
   drop(simulator);
 
-  let contents = serde_json::to_vec_pretty(&project)
-    .map_err(|e| format!("Failed to serialize project: {e}"))?;
+  let contents =
+    serde_json::to_vec_pretty(&project).map_err(|e| format!("Failed to serialize project: {e}"))?;
 
   save_file(app.clone(), project_path(&project_id), contents)?;
   crate::setup::project::touch_project(&app, &project_id, component_count)
@@ -195,8 +196,8 @@ pub fn load_project(
   let file_name = project_path(&project_id);
   let project = if file_exists(app.clone(), file_name.clone())? {
     let contents = read_file(app, file_name)?;
-    let project: ProjectFile = serde_json::from_slice(&contents)
-      .map_err(|e| format!("Failed to read project: {e}"))?;
+    let project: ProjectFile =
+      serde_json::from_slice(&contents).map_err(|e| format!("Failed to read project: {e}"))?;
 
     if project.version != PROJECT_FILE_VERSION {
       return Err(format!(
@@ -254,7 +255,9 @@ mod tests {
     simulator.running = true;
 
     let chip_id = ChipInstId(Uuid::new_v4());
-    simulator.circuit.add_chip(Chip::new(chip_id, ChipKind::Not));
+    simulator
+      .circuit
+      .add_chip(Chip::new(chip_id, ChipKind::Not));
 
     let input_pin = PinId(Uuid::new_v4());
     let output_pin = PinId(Uuid::new_v4());
@@ -275,7 +278,9 @@ mod tests {
       pins: Vec::new(),
       circuit: Circuit::new(),
     };
-    def.circuit.add_chip(Chip::new(ChipInstId(Uuid::new_v4()), ChipKind::Not));
+    def
+      .circuit
+      .add_chip(Chip::new(ChipInstId(Uuid::new_v4()), ChipKind::Not));
     simulator.add_def(def);
 
     let logic = ProjectLogic::from_simulator(&simulator);

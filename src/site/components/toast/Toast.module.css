@@ -112,8 +112,8 @@
 }
 
 .closeButton svg {
-  width: 12px;
-  height: 12px;
+  width: var(--space-4);
+  height: var(--space-4);
 }
 
 .closeButton:hover {

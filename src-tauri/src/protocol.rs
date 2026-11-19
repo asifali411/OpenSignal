@@ -79,6 +79,8 @@ pub enum Command {
   Step {
     ticks: u32,
   },
+  Undo,
+  Redo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -145,6 +147,16 @@ pub enum Event {
     name: String,
     pins: Vec<PinSpec>,
   },
+  Undone {
+    tx_id: u64,
+  },
+  Redone {
+    tx_id: u64,
+  },
+  History {
+    can_undo: bool,
+    can_redo: bool,
+  },
 }
 
 impl Event {
@@ -163,7 +175,10 @@ impl Event {
       | Event::WireRejected { .. }
       | Event::Tick { .. }
       | Event::DefSaved { .. }
-      | Event::SimState { .. } => None,
+      | Event::SimState { .. }
+      | Event::Undone { .. }
+      | Event::Redone { .. }
+      | Event::History { .. } => None,
     }
   }
 }

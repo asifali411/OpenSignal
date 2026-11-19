@@ -13,6 +13,19 @@ use crate::sim::{
   validation::{validate, ValidationError},
 };
 
+#[derive(Debug, Clone)]
+pub struct LogicSnapshot {
+  pub circuit: Circuit,
+  pub defs: HashMap<ChipDefId, ChipDefLogic>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LogicTransaction {
+  pub tx_id: u64,
+  pub before: LogicSnapshot,
+  pub after: LogicSnapshot,
+}
+
 #[derive(Debug)]
 pub struct Simulator {
   pub evaluation_queue: EvaluationQueue,
@@ -21,6 +34,8 @@ pub struct Simulator {
   pub tick: u64,
   pub ticks_per_second: u32,
   pub running: bool,
+  pub undo_stack: Vec<LogicTransaction>,
+  pub redo_stack: Vec<LogicTransaction>,
 }
 
 impl Simulator {
@@ -36,7 +51,82 @@ impl Simulator {
       tick: 0,
       ticks_per_second: 1,
       running: false,
+      undo_stack: Vec::new(),
+      redo_stack: Vec::new(),
     }
+  }
+
+  pub fn snapshot(&self) -> LogicSnapshot {
+    LogicSnapshot {
+      circuit: self.circuit.clone(),
+      defs: self.defs.clone(),
+    }
+  }
+
+  pub fn restore(&mut self, snapshot: &LogicSnapshot) {
+    self.circuit = snapshot.circuit.clone();
+    self.defs = snapshot.defs.clone();
+    self.evaluation_queue.clear();
+
+    for chip in self.circuit.chips.values_mut() {
+      chip.circuit = None;
+    }
+    self.circuit.rebuild_nets();
+
+    let defs = self.defs.clone();
+    for def in self.defs.values_mut() {
+      for chip in def.circuit.chips.values_mut() {
+        chip.circuit = None;
+      }
+      def.circuit.rebuild_nets();
+      settle(
+        &mut def.circuit,
+        &defs,
+        &HashMap::new(),
+        MAX_SETTLE_ITERATIONS,
+      );
+    }
+
+    settle(
+      &mut self.circuit,
+      &defs,
+      &HashMap::new(),
+      MAX_SETTLE_ITERATIONS,
+    );
+  }
+
+  pub fn record_transaction(&mut self, tx_id: u64, before: LogicSnapshot) {
+    let after = self.snapshot();
+    self.undo_stack.push(LogicTransaction {
+      tx_id,
+      before,
+      after,
+    });
+    self.redo_stack.clear();
+  }
+
+  pub fn undo(&mut self) -> Option<u64> {
+    let transaction = self.undo_stack.pop()?;
+    let tx_id = transaction.tx_id;
+    self.restore(&transaction.before);
+    self.redo_stack.push(transaction);
+    Some(tx_id)
+  }
+
+  pub fn redo(&mut self) -> Option<u64> {
+    let transaction = self.redo_stack.pop()?;
+    let tx_id = transaction.tx_id;
+    self.restore(&transaction.after);
+    self.undo_stack.push(transaction);
+    Some(tx_id)
+  }
+
+  pub fn can_undo(&self) -> bool {
+    !self.undo_stack.is_empty()
+  }
+
+  pub fn can_redo(&self) -> bool {
+    !self.redo_stack.is_empty()
   }
 
   pub fn load_circuit(&mut self, circuit: Circuit) {
@@ -150,9 +240,7 @@ fn toggle_clocks(circuit: &mut Circuit) -> Vec<ValueChange> {
 
   let mut changes = Vec::new();
   for pin in circuit.pins.values_mut() {
-    if !clock_ids.contains(&pin.chip)
-      || !matches!(pin.dir, PinDir::Out | PinDir::InOut)
-    {
+    if !clock_ids.contains(&pin.chip) || !matches!(pin.dir, PinDir::Out | PinDir::InOut) {
       continue;
     }
 

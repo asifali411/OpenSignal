@@ -80,7 +80,9 @@ type Command =
       pinOrder: PinId[];
     }
   | { type: "set_sim_speed"; ticksPerSecond: number }
-  | { type: "step"; ticks: number };
+  | { type: "step"; ticks: number }
+  | { type: "undo" }
+  | { type: "redo" };
 
 type RejectReason =
   | { type: "unknown_scope"; scope: Scope }
@@ -130,7 +132,10 @@ type Event =
       defId: ChipDefId;
       name: string;
       pins: PinSpec[];
-    };
+    }
+  | { type: "undone"; txId: number }
+  | { type: "redone"; txId: number }
+  | { type: "history"; canUndo: boolean; canRedo: boolean };
 
 type CommandBatch = {
   v: number;

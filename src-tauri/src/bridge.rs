@@ -69,15 +69,54 @@ pub fn handle_batch(
     return EventBatch::new(batch.batch_id, batch.seq_start, events);
   }
 
+  let is_history_command = batch
+    .cmds
+    .iter()
+    .any(|command| matches!(command, Command::Undo | Command::Redo));
+  let records_history = !is_history_command && batch.cmds.iter().any(is_history_mutation);
+  let before = records_history.then(|| simulator.snapshot());
+
   let mut events = Vec::new();
+  let mut applied_mutation = false;
+
   for (index, command) in batch.cmds.iter().enumerate() {
     let result = apply_command(command, subscriptions, simulator);
+
+    if result.is_ok() && is_history_mutation(command) {
+      applied_mutation = true;
+    }
+
     events.extend(map_command_result(batch.seq_for(index), result));
+  }
+
+  if applied_mutation {
+    if let Some(before) = before {
+      simulator.record_transaction(batch.batch_id, before);
+      events.push(history_event(simulator));
+    }
   }
 
   events.push(Event::Ack);
   let events = subscriptions.filter(events);
   EventBatch::new(batch.batch_id, batch.seq_start, events)
+}
+
+fn is_history_mutation(command: &Command) -> bool {
+  matches!(
+    command,
+    Command::AddChip { .. }
+      | Command::RemoveChip { .. }
+      | Command::Connect { .. }
+      | Command::Disconnect { .. }
+      | Command::SetInput { .. }
+  )
+}
+
+fn history_event(simulator: &Simulator) -> Event {
+  Event::History {
+    can_undo: simulator.can_undo(),
+    can_redo: simulator.can_redo(),
+  }
 }
 
 fn apply_command(
@@ -115,10 +154,10 @@ fn apply_command(
       name,
       pin_order,
     } => save_chip(simulator, *scope, name, pin_order),
-    Command::SetSimSpeed { ticks_per_second } => {
-      set_sim_speed(simulator, *ticks_per_second)
-    }
+    Command::SetSimSpeed { ticks_per_second } => set_sim_speed(simulator, *ticks_per_second),
     Command::Step { ticks } => step_simulation(simulator, *ticks),
+    Command::Undo => undo_transaction(simulator),
+    Command::Redo => redo_transaction(simulator),
   };
 
   let mut events = result?;
@@ -472,9 +511,7 @@ fn remove_chip(
   let wire_ids: Vec<WireId> = circuit
     .wires
     .iter()
-    .filter(|(_, wire)| {
-      pin_ids.contains(&wire.from_pin) || pin_ids.contains(&wire.to_pin)
-    })
+    .filter(|(_, wire)| pin_ids.contains(&wire.from_pin) || pin_ids.contains(&wire.to_pin))
     .map(|(wire_id, _)| *wire_id)
     .collect();
 
@@ -832,10 +869,7 @@ fn set_sim_speed(
   }])
 }
 
-fn step_simulation(
-  simulator: &mut Simulator,
-  ticks: u32,
-) -> Result<Vec<Event>, RejectReason> {
+fn step_simulation(simulator: &mut Simulator, ticks: u32) -> Result<Vec<Event>, RejectReason> {
   let mut events = Vec::new();
 
   for _ in 0..ticks {
@@ -846,6 +880,61 @@ fn step_simulation(
     });
   }
 
+  Ok(events)
+}
+
+fn state_value_events(simulator: &Simulator) -> Vec<Event> {
+  let mut events = Vec::new();
+  append_scope_values(&mut events, Scope::Root, &simulator.circuit);
+
+  for def in simulator.defs.values() {
+    append_scope_values(&mut events, Scope::Chip { def_id: def.id }, &def.circuit);
+  }
+
+  events
+}
+
+fn append_scope_values(events: &mut Vec<Event>, scope: Scope, circuit: &Circuit) {
+  for (pin_id, pin) in &circuit.pins {
+    events.push(Event::SetPin {
+      scope,
+      pin_id: *pin_id,
+      value: pin.value.clone(),
+    });
+  }
+
+  for (net_id, net) in &circuit.nets {
+    events.push(Event::SetNet {
+      scope,
+      net_id: *net_id,
+      value: net.value.clone(),
+    });
+  }
+}
+
+fn undo_transaction(simulator: &mut Simulator) -> Result<Vec<Event>, RejectReason> {
+  let Some(tx_id) = simulator.undo() else {
+    return Err(RejectReason::NotSupported {
+      detail: "nothing to undo".to_string(),
+    });
+  };
+
+  let mut events = state_value_events(simulator);
+  events.push(Event::Undone { tx_id });
+  events.push(history_event(simulator));
+  Ok(events)
+}
+
+fn redo_transaction(simulator: &mut Simulator) -> Result<Vec<Event>, RejectReason> {
+  let Some(tx_id) = simulator.redo() else {
+    return Err(RejectReason::NotSupported {
+      detail: "nothing to redo".to_string(),
+    });
+  };
+
+  let mut events = state_value_events(simulator);
+  events.push(Event::Redone { tx_id });
+  events.push(history_event(simulator));
   Ok(events)
 }
 
@@ -1143,6 +1232,10 @@ mod tests {
           pin_id: pins[2].id,
           value: LogicValue::Bit(true),
         },
+        Event::History {
+          can_undo: true,
+          can_redo: false,
+        },
         Event::Ack,
       ]
     );
@@ -1220,6 +1313,10 @@ mod tests {
           scope: Scope::Root,
           pin_id: pins[1].id,
           value: LogicValue::Bit(false),
+        },
+        Event::History {
+          can_undo: true,
+          can_redo: false,
         },
         Event::Ack,
       ]
@@ -1402,6 +1499,10 @@ mod tests {
           pin_id: sink_pins[1],
           value: LogicValue::Bit(false),
         },
+        Event::History {
+          can_undo: true,
+          can_redo: false,
+        },
         Event::Ack,
       ]
     );
@@ -1502,8 +1603,18 @@ mod tests {
       &mut simulator,
     );
 
-    simulator.circuit.pins.get_mut(&first_sink[0]).unwrap().width = 4;
-    simulator.circuit.pins.get_mut(&second_source[1]).unwrap().width = 4;
+    simulator
+      .circuit
+      .pins
+      .get_mut(&first_sink[0])
+      .unwrap()
+      .width = 4;
+    simulator
+      .circuit
+      .pins
+      .get_mut(&second_source[1])
+      .unwrap()
+      .width = 4;
 
     let events = handle_batch(
       &CommandBatch::new(
@@ -1580,6 +1691,10 @@ mod tests {
         Event::WireRemoved {
           scope: Scope::Root,
           wire_id,
+        },
+        Event::History {
+          can_undo: true,
+          can_redo: false,
         },
         Event::Ack,
       ]
@@ -1667,6 +1782,10 @@ mod tests {
           scope: Scope::Root,
           wire_id,
         },
+        Event::History {
+          can_undo: true,
+          can_redo: false,
+        },
         Event::Ack,
       ]
     );
@@ -1734,6 +1853,10 @@ mod tests {
           scope: Scope::Root,
           pin_id: sink_pins[1],
           value: LogicValue::Bit(false),
+        },
+        Event::History {
+          can_undo: true,
+          can_redo: false,
         },
         Event::Ack,
       ]
@@ -1990,6 +2113,10 @@ mod tests {
           scope,
           pin_id: pins[2].id,
           value: LogicValue::Bit(true),
+        },
+        Event::History {
+          can_undo: true,
+          can_redo: false,
         },
         Event::Ack,
       ]
@@ -2687,5 +2814,120 @@ mod tests {
     );
     assert!(simulator.running);
     assert_eq!(simulator.ticks_per_second, 20);
+  }
+
+  #[test]
+  fn undo_and_redo_transactions_restore_circuit_state() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let pins = pin_specs(&ChipKind::Nand);
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        7,
+        0,
+        vec![Command::AddChip {
+          scope: Scope::Root,
+          chip_id,
+          kind: ChipKind::Nand,
+          pins,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(events.events.iter().any(|event| matches!(
+      event,
+      Event::History {
+        can_undo: true,
+        can_redo: false
+      }
+    )));
+    assert!(simulator.circuit.chips.contains_key(&chip_id));
+
+    let events = handle_batch(
+      &CommandBatch::new(8, 1, vec![Command::Undo]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(events
+      .events
+      .iter()
+      .any(|event| matches!(event, Event::Undone { tx_id } if *tx_id == 7)));
+    assert!(events.events.iter().any(|event| matches!(
+      event,
+      Event::History {
+        can_undo: false,
+        can_redo: true
+      }
+    )));
+    assert!(!simulator.circuit.chips.contains_key(&chip_id));
+    assert!(simulator.circuit.pins.is_empty());
+
+    let events = handle_batch(
+      &CommandBatch::new(9, 2, vec![Command::Redo]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(events
+      .events
+      .iter()
+      .any(|event| matches!(event, Event::Redone { tx_id } if *tx_id == 7)));
+    assert!(simulator.circuit.chips.contains_key(&chip_id));
+    assert!(!simulator.circuit.pins.is_empty());
+  }
+
+  #[test]
+  fn new_mutation_clears_redo_history() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let first = ChipInstId(Uuid::new_v4());
+
+    handle_batch(
+      &CommandBatch::new(1, 0, vec![add_chip_command(first, ChipKind::Nand)]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+    handle_batch(
+      &CommandBatch::new(2, 1, vec![Command::Undo]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+    assert!(simulator.can_redo());
+
+    let second = ChipInstId(Uuid::new_v4());
+    handle_batch(
+      &CommandBatch::new(3, 2, vec![add_chip_command(second, ChipKind::Nand)]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(!simulator.can_redo());
+    assert!(simulator.circuit.chips.contains_key(&second));
+    assert!(!simulator.circuit.chips.contains_key(&first));
+  }
+
+  #[test]
+  fn undo_with_empty_history_is_rejected() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+
+    let events = handle_batch(
+      &CommandBatch::new(1, 0, vec![Command::Undo]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(matches!(
+      events.events.first(),
+      Some(Event::Rejected {
+        reason: RejectReason::NotSupported { .. },
+        ..
+      })
+    ));
   }
 }

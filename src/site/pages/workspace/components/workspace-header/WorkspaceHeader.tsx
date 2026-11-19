@@ -36,6 +36,10 @@ const WorkspaceHeader = () => {
     simState,
     setSimSpeed,
     stepSim,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
   } = useChips();
 
   const handleSaveChip = () => {
@@ -179,11 +183,23 @@ const WorkspaceHeader = () => {
 
         <div className={styles.toolbar__divider} />
 
-        <button type="button" className={styles.toolbar__iconBtn} title="Undo">
+        <button
+          type="button"
+          className={styles.toolbar__iconBtn}
+          title="Undo (Ctrl+Z)"
+          disabled={!canUndo}
+          onClick={() => void undo()}
+        >
           <Undo2 strokeWidth={1.5} size={18} />
         </button>
 
-        <button type="button" className={styles.toolbar__iconBtn} title="Redo">
+        <button
+          type="button"
+          className={styles.toolbar__iconBtn}
+          title="Redo (Ctrl+Shift+Z)"
+          disabled={!canRedo}
+          onClick={() => void redo()}
+        >
           <Redo2 strokeWidth={1.5} size={18} />
         </button>
 
