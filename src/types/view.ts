@@ -46,6 +46,7 @@ type ChipViewDef = {
   id: ChipDefId;
   name: string;
   isPrimitive: boolean;
+  version: number;
   color: ViewColor;
   pins: ViewPin[];
   layout: {

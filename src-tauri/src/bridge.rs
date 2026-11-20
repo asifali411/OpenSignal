@@ -187,8 +187,26 @@ fn mutated_definition(command: &Command) -> Option<ChipDefId> {
 
 fn resync_definition(simulator: &mut Simulator, def_id: ChipDefId) -> Vec<Event> {
   invalidate_definition_runtimes(simulator, def_id);
+
+  let updated = simulator.defs.get_mut(&def_id).map(|def| {
+    let version = def.bump_version();
+    (def.name.clone(), version)
+  });
+  let usage_count = simulator.usage_count(def_id);
+
   let defs = simulator.defs.clone();
-  value_change_events(
+  let mut events = Vec::new();
+
+  if let Some((name, version)) = updated {
+    events.push(Event::DefUpdated {
+      def_id,
+      name,
+      version,
+      usage_count,
+    });
+  }
+
+  events.extend(value_change_events(
     Scope::Root,
     settle(
       &mut simulator.circuit,
@@ -196,7 +214,9 @@ fn resync_definition(simulator: &mut Simulator, def_id: ChipDefId) -> Vec<Event>
       &HashMap::new(),
       crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
     ),
-  )
+  ));
+
+  events
 }
 
 fn invalidate_definition_runtimes(simulator: &mut Simulator, edited: ChipDefId) {
@@ -842,6 +862,7 @@ fn save_chip(
     id: def_id,
     name: name.to_string(),
     is_primitive: false,
+    version: 1,
     delay_ticks: 0,
     pins,
     circuit: simulator.circuit.clone(),
@@ -851,6 +872,7 @@ fn save_chip(
   Ok(vec![Event::DefSaved {
     def_id,
     name: name.to_string(),
+    version: 1,
     pins: specs,
   }])
 }
@@ -1248,6 +1270,7 @@ mod tests {
       id: ChipDefId(Uuid::new_v4()),
       name: name.to_string(),
       is_primitive: false,
+      version: 1,
       delay_ticks: 1,
       pins: dirs
         .iter()
@@ -2114,6 +2137,12 @@ mod tests {
           pin_id: pins[2].id,
           value: LogicValue::Bit(true),
         },
+        Event::DefUpdated {
+          def_id,
+          name: "Parent".to_string(),
+          version: 2,
+          usage_count: 0,
+        },
         Event::History {
           can_undo: true,
           can_redo: false,
@@ -2208,14 +2237,20 @@ mod tests {
       .events
       .iter()
       .find_map(|event| match event {
-        Event::DefSaved { def_id, name, pins } => Some((*def_id, name.clone(), pins.clone())),
+        Event::DefSaved {
+          def_id,
+          name,
+          version,
+          pins,
+        } => Some((*def_id, name.clone(), *version, pins.clone())),
         _ => None,
       })
       .expect("expected a definition saved event");
 
     assert_eq!(saved.1, "inverter");
+    assert_eq!(saved.2, 1);
     assert_eq!(
-      saved.2,
+      saved.3,
       vec![
         PinSpec {
           id: input_pins[0],
@@ -2229,6 +2264,7 @@ mod tests {
     );
 
     let def = simulator.get_def(saved.0).expect("definition was stored");
+    assert_eq!(def.version, 1);
     assert_eq!(def.name, "inverter");
     assert!(!def.is_primitive);
     assert_eq!(def.pins.len(), 2);
@@ -2383,6 +2419,7 @@ mod tests {
       id: ChipDefId(Uuid::new_v4()),
       name: "inverter".to_string(),
       is_primitive: false,
+      version: 1,
       delay_ticks: 0,
       pins: vec![
         PinDefLogic {
@@ -2425,6 +2462,7 @@ mod tests {
       id: ChipDefId(Uuid::new_v4()),
       name: "double inverter".to_string(),
       is_primitive: false,
+      version: 1,
       delay_ticks: 0,
       pins: vec![
         PinDefLogic {
@@ -2668,6 +2706,44 @@ mod tests {
       simulator.circuit.pins[&output_pins[0]].value,
       LogicValue::Bit(false)
     );
+  }
+
+  #[test]
+  fn editing_a_definition_bumps_version_and_reports_usage() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+
+    let inverter = inverter_def();
+    let def_id = inverter.id;
+    simulator.add_def(inverter);
+
+    place_custom(&mut simulator, def_id, &[PinDir::In, PinDir::Out]);
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::AddChip {
+          scope: Scope::Chip { def_id },
+          chip_id: ChipInstId(Uuid::new_v4()),
+          kind: ChipKind::Nand,
+          pins: pin_specs(&ChipKind::Nand),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(events.events.iter().any(|event| matches!(
+      event,
+      Event::DefUpdated {
+        def_id: updated,
+        name,
+        version: 2,
+        usage_count: 1,
+      } if *updated == def_id && name == "inverter"
+    )));
+    assert_eq!(simulator.defs[&def_id].version, 2);
   }
 
   #[test]

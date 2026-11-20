@@ -10,7 +10,7 @@ use crate::sim::{
   validation::ValidationError,
 };
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(
@@ -145,7 +145,14 @@ pub enum Event {
   DefSaved {
     def_id: ChipDefId,
     name: String,
+    version: u32,
     pins: Vec<PinSpec>,
+  },
+  DefUpdated {
+    def_id: ChipDefId,
+    name: String,
+    version: u32,
+    usage_count: usize,
   },
   Undone {
     tx_id: u64,
@@ -175,6 +182,7 @@ impl Event {
       | Event::WireRejected { .. }
       | Event::Tick { .. }
       | Event::DefSaved { .. }
+      | Event::DefUpdated { .. }
       | Event::SimState { .. }
       | Event::Undone { .. }
       | Event::Redone { .. }

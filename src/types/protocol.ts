@@ -131,7 +131,15 @@ type Event =
       type: "def_saved";
       defId: ChipDefId;
       name: string;
+      version: number;
       pins: PinSpec[];
+    }
+  | {
+      type: "def_updated";
+      defId: ChipDefId;
+      name: string;
+      version: number;
+      usageCount: number;
     }
   | { type: "undone"; txId: number }
   | { type: "redone"; txId: number }
@@ -156,7 +164,7 @@ type SubscriptionSnapshot = {
   open: Scope | null;
 };
 
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
 
 export {
   PROTOCOL_VERSION,

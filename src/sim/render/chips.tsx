@@ -346,6 +346,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const { addToast } = useToast();
   const loadedProjectId = useRef<string | null>(null);
   const autosaveProjectId = useRef<string | null>(null);
+  const warnedDefId = useRef<ChipDefId | null>(null);
   const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
   const openDef = useMemo(
     () => (openDefId ? defs.find((def) => def.id === openDefId) ?? null : null),
@@ -681,6 +682,31 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           updateWires(activeScopeRef.current, (previous) =>
             previous.filter((wire) => wire.id !== event.wireId),
           );
+        } else if (event.type === "def_updated") {
+          setDefs((previous) =>
+            previous.map((def) =>
+              def.id === event.defId
+                ? { ...def, name: event.name, version: event.version }
+                : def,
+            ),
+          );
+
+          const active = activeScopeRef.current;
+
+          if (
+            event.usageCount > 0 &&
+            active.type === "chip" &&
+            active.defId === event.defId &&
+            warnedDefId.current !== event.defId
+          ) {
+            warnedDefId.current = event.defId;
+            addToast(
+              `This chip is used by ${event.usageCount} ${
+                event.usageCount === 1 ? "instance" : "instances"
+              }; changes apply to all of them`,
+              { variant: "warning" },
+            );
+          }
         } else if (event.type === "sim_state") {
           setSimState({
             running: event.running,
@@ -731,9 +757,15 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       setRootWires(
         view?.root?.wires?.filter((wire) => !wire.pending) ?? [],
       );
-      setDefs(view?.defs ?? []);
+      setDefs(
+        (view?.defs ?? []).map((def) => ({
+          ...def,
+          version: def.version ?? 1,
+        })),
+      );
       setOpenDefId(null);
       setPendingPinId(null);
+      warnedDefId.current = null;
       layoutJournal.current.clear();
       setHistory({ canUndo: false, canRedo: false });
 
@@ -1401,6 +1433,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
 
         setOpenDefId(defId);
         setPendingPinId(null);
+        warnedDefId.current = null;
         setSubscriptions(await getSubscriptions());
       } catch (error) {
         console.error("Failed to open chip:", error);
@@ -1442,6 +1475,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
 
       setOpenDefId(null);
       setPendingPinId(null);
+      warnedDefId.current = null;
       setSubscriptions(await getSubscriptions());
     } catch (error) {
       console.error("Failed to close chip:", error);
@@ -1576,6 +1610,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
           id: saved.defId,
           name: saved.name,
           isPrimitive: false,
+          version: saved.version,
           color: colorFromKey(trimmed),
           pins: saved.pins.map((pin) => ({ id: pin.id, dir: pin.dir })),
           layout: {
@@ -1711,7 +1746,11 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       setDefs((previous) => {
         const existing = new Set(previous.map((def) => def.id));
         const additions = imported.defs
-          .map((entry) => entry.view)
+          .map((entry) => ({
+            ...entry.view,
+            name: entry.name,
+            version: entry.version,
+          }))
           .filter((view) => !existing.has(view.id));
 
         return additions.length > 0 ? [...previous, ...additions] : previous;

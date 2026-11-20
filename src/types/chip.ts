@@ -15,6 +15,7 @@ type ChipPackage = {
 type ImportedChipDef = {
   defId: ChipDefId;
   name: string;
+  version: number;
   pins: PinSpec[];
   view: ChipViewDef;
 };

@@ -43,6 +43,7 @@ pub struct ChipPackage {
 pub struct ImportedChipDef {
   pub def_id: ChipDefId,
   pub name: String,
+  pub version: u32,
   pub pins: Vec<PinSpec>,
   pub view: serde_json::Value,
 }
@@ -210,6 +211,7 @@ pub fn apply_import(
     imported_defs.push(ImportedChipDef {
       def_id,
       name: entry.logic.name.clone(),
+      version: entry.logic.version,
       pins: entry
         .logic
         .pins
@@ -484,6 +486,7 @@ mod tests {
       id: ChipDefId(Uuid::new_v4()),
       name: name.to_string(),
       is_primitive: false,
+      version: 1,
       delay_ticks: 0,
       pins: Vec::new(),
       circuit,

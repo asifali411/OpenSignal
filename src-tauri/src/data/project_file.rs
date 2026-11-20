@@ -274,6 +274,7 @@ mod tests {
       id: def_id,
       name: "inverter".to_string(),
       is_primitive: false,
+      version: 1,
       delay_ticks: 0,
       pins: Vec::new(),
       circuit: Circuit::new(),
