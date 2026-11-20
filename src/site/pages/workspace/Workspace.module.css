@@ -23,10 +23,11 @@
   font-weight: 400;
 }
 
-.topbar__brand::after {
+.crumb::after {
   content: "/";
   font-size: 16px;
   color: var(--color-primary);
+  margin-inline: var(--space-2);
 }
 
 .topbar__brandIcon {
@@ -37,10 +38,6 @@
 .topbar__brandName {
   white-space: nowrap;
   cursor: pointer;
-}
-
-.topbar__chipNameForm {
-  padding-inline: var(--space-3);
 }
 
 .topbar__chipNameInput {
