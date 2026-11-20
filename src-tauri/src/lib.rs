@@ -1,6 +1,9 @@
 use crate::{
   bridge::{get_subscriptions, set_visible_scopes, submit_commands, BridgeState},
-  data::project_file::{load_project, save_project},
+  data::{
+    chip_package::{export_chip, import_chip},
+    project_file::{load_project, save_project},
+  },
   setup::{
     project::{create_new_project, delete_project, get_all_projects, get_project_config},
     setup::setup_project,
@@ -20,6 +23,7 @@ pub fn run() {
     .manage(BridgeState::new())
     .plugin(tauri_plugin_store::Builder::new().build())
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_dialog::init())
     .setup(|app| {
       let handle = app.handle();
       setup_project(handle.clone())?;
@@ -35,6 +39,8 @@ pub fn run() {
       get_subscriptions,
       save_project,
       load_project,
+      export_chip,
+      import_chip,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

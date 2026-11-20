@@ -9,6 +9,9 @@ import {
   type SubscriptionSnapshot,
 } from "@/types/protocol";
 import type { LoadedProject, ProjectView } from "@/types/project";
+import type { ChipDefId } from "@/types/protocol";
+import type { ChipViewDef } from "@/types/view";
+import type { ImportedChip } from "@/types/chip";
 
 const EVENT_CHANNEL = "sim://events";
 
@@ -50,6 +53,18 @@ const loadProject = (
   return invoke<LoadedProject | null>("load_project", { projectId });
 };
 
+const exportChip = (
+  defId: ChipDefId,
+  views: ChipViewDef[],
+  path: string,
+): Promise<void> => {
+  return invoke("export_chip", { defId, views, path });
+};
+
+const importChip = (path: string): Promise<ImportedChip> => {
+  return invoke<ImportedChip>("import_chip", { path });
+};
+
 export {
   submitCommands,
   onSimEvents,
@@ -57,4 +72,6 @@ export {
   getSubscriptions,
   saveProject,
   loadProject,
+  exportChip,
+  importChip,
 };

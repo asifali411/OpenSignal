@@ -34,8 +34,11 @@ import { useToast } from "@/site/providers/ToastProvider";
 import { useConfig } from "@/site/providers/ConfigProvider";
 import type { LoadedProject, ProjectView } from "@/types/project";
 import colorFromString from "@/util/color/string-to-color";
+import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import {
+  exportChip as exportChipFile,
   getSubscriptions,
+  importChip as importChipFile,
   loadProject as loadProjectFile,
   onSimEvents,
   saveProject as saveProjectFile,
@@ -79,6 +82,8 @@ interface ChipsContextValue {
   newChip: () => Promise<void>;
   saveChip: (name: string) => Promise<ChipDefId | null>;
   saveProject: () => Promise<void>;
+  exportChip: (defId: ChipDefId) => Promise<void>;
+  importChip: () => Promise<void>;
 }
 
 const ChipsContext = createContext<ChipsContextValue | null>(null);
@@ -190,6 +195,47 @@ const computeBounds = (
   }
 
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+};
+
+const collectViewDefs = (
+  defs: ChipViewDef[],
+  rootId: ChipDefId,
+): ChipViewDef[] => {
+  const byId = new Map(defs.map((def) => [def.id, def]));
+  const visited = new Set<ChipDefId>();
+  const ordered: ChipViewDef[] = [];
+
+  const visit = (id: ChipDefId): boolean => {
+    if (visited.has(id)) {
+      return true;
+    }
+
+    const def = byId.get(id);
+
+    if (!def) {
+      return false;
+    }
+
+    visited.add(id);
+
+    for (const instance of def.layout.instances) {
+      if (typeof instance.kind !== "string" && !visit(instance.kind.custom)) {
+        return false;
+      }
+    }
+
+    ordered.push({
+      ...def,
+      layout: {
+        ...def.layout,
+        wires: def.layout.wires.filter((wire) => !wire.pending),
+      },
+    });
+
+    return true;
+  };
+
+  return visit(rootId) ? ordered : [];
 };
 
 const buildPins = (kind: ChipKind, defs?: ChipDefLookup): ViewPin[] => {
@@ -1601,6 +1647,89 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [addToast, buildProjectView, config?.id]);
 
+  const exportChip = useCallback(
+    async (defId: ChipDefId) => {
+      const def = defs.find((candidate) => candidate.id === defId);
+
+      if (!def) {
+        addToast("That chip definition no longer exists", { variant: "error" });
+        return;
+      }
+
+      const views = collectViewDefs(defs, defId);
+
+      if (views.length === 0) {
+        addToast("Could not gather the chip's layout data", {
+          variant: "error",
+        });
+        return;
+      }
+
+      try {
+        const path = await saveFileDialog({
+          title: "Export chip",
+          defaultPath: `${def.name.replace(/[\\/:*?"<>|]/g, "-")}.chip.json`,
+          filters: [{ name: "OpenSignal chip", extensions: ["json"] }],
+        });
+
+        if (!path) {
+          return;
+        }
+
+        await exportChipFile(defId, views, path);
+        addToast(`Exported chip "${def.name}"`, { variant: "success" });
+      } catch (error) {
+        console.error("Failed to export chip:", error);
+        addToast("Failed to export chip", { variant: "error" });
+      }
+    },
+    [addToast, defs],
+  );
+
+  const importChip = useCallback(async () => {
+    try {
+      const path = await openFileDialog({
+        title: "Import chip",
+        multiple: false,
+        directory: false,
+        filters: [{ name: "OpenSignal chip", extensions: ["json"] }],
+      });
+
+      if (!path || Array.isArray(path)) {
+        return;
+      }
+
+      const imported = await importChipFile(path);
+
+      if (imported.defs.length === 0) {
+        addToast("The chip file did not contain any definitions", {
+          variant: "error",
+        });
+        return;
+      }
+
+      setDefs((previous) => {
+        const existing = new Set(previous.map((def) => def.id));
+        const additions = imported.defs
+          .map((entry) => entry.view)
+          .filter((view) => !existing.has(view.id));
+
+        return additions.length > 0 ? [...previous, ...additions] : previous;
+      });
+
+      const root = imported.defs.find(
+        (entry) => entry.defId === imported.rootDefId,
+      );
+
+      addToast(`Imported chip "${root?.name ?? "chip"}"`, {
+        variant: "success",
+      });
+    } catch (error) {
+      console.error("Failed to import chip:", error);
+      addToast("Failed to import chip", { variant: "error" });
+    }
+  }, [addToast]);
+
   useEffect(() => {
     const projectId = config?.id;
 
@@ -1678,6 +1807,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       newChip,
       saveChip,
       saveProject,
+      exportChip,
+      importChip,
     }),
     [
       chips,
@@ -1708,6 +1839,8 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
       newChip,
       saveChip,
       saveProject,
+      exportChip,
+      importChip,
     ],
   );
 

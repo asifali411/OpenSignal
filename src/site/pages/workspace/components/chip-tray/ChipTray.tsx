@@ -1,4 +1,4 @@
-import { ChevronUp, MoreHorizontal } from "lucide-react";
+import { ChevronUp, Download, MoreHorizontal, Upload } from "lucide-react";
 import styles from "../../Workspace.module.css";
 import { ChipTrayItem, DEFAULT_TRAY_CATEGORIES } from "../../default";
 import { useToast } from "@/site/providers/ToastProvider";
@@ -14,7 +14,7 @@ const ChipTray = ({
 }) => {
   const trayRef = useRef<HTMLDivElement>(null);
   const { addToast } = useToast();
-  const { defs, placeChip } = useChips();
+  const { defs, placeChip, exportChip, importChip } = useChips();
 
   const categories = useMemo(
     () =>
@@ -83,21 +83,70 @@ const ChipTray = ({
             {isOpen && (
               <div className={styles.chipTray__dropdown} role="menu">
                 {category.items.length === 0 ? (
-                  <div className={styles.chipTray__dropdownEmpty}>
-                    No chips saved yet
-                  </div>
+                  category.id === "my-chips" ? null : (
+                    <div className={styles.chipTray__dropdownEmpty}>
+                      No chips saved yet
+                    </div>
+                  )
                 ) : (
-                  category.items.map((item) => (
+                  category.items.map((item) => {
+                    if (category.id === "my-chips" && item.defId) {
+                      return (
+                        <div
+                          key={item.defId}
+                          className={styles.chipTray__dropdownRow}
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className={styles.chipTray__dropdownItem}
+                            onClick={() =>
+                              handleItemSelect(category.label, item)
+                            }
+                          >
+                            {item.name}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.chipTray__itemAction}
+                            title={`Export ${item.name}`}
+                            onClick={() => void exportChip(item.defId!)}
+                          >
+                            <Upload strokeWidth={1.5} size={14} />
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <button
+                        key={item.defId ?? item.name}
+                        type="button"
+                        role="menuitem"
+                        className={styles.chipTray__dropdownItem}
+                        onClick={() =>
+                          handleItemSelect(category.label, item)
+                        }
+                      >
+                        {item.name}
+                      </button>
+                    );
+                  })
+                )}
+
+                {category.id === "my-chips" && (
+                  <>
+                    <div className={styles.chipTray__divider} />
                     <button
-                      key={item.defId ?? item.name}
                       type="button"
                       role="menuitem"
                       className={styles.chipTray__dropdownItem}
-                      onClick={() => handleItemSelect(category.label, item)}
+                      onClick={() => void importChip()}
                     >
-                      {item.name}
+                      <Download strokeWidth={1.5} size={14} />
+                      <span>Import chip...</span>
                     </button>
-                  ))
+                  </>
                 )}
               </div>
             )}
