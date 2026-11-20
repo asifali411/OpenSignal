@@ -1475,7 +1475,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
         return null;
       }
 
-      const boundaryPins = rootChips.flatMap((chip) => {
+      const boundaryPins = rootChips.sort((a, b) => a.y - b.y).flatMap((chip) => {
         if (chip.kind === "in1") {
           return chip.pins.filter(
             (pin) => pin.dir === "Out" || pin.dir === "InOut",

@@ -101,10 +101,7 @@ const WorkspaceHeader = () => {
 
       <form
         className={styles.topbar__chipNameForm}
-        onSubmit={(event) => {
-          event.preventDefault();
-          handleSaveChip();
-        }}
+        onSubmit={(event) => event.preventDefault()}
       >
         <input
           className={styles.topbar__chipNameInput}
