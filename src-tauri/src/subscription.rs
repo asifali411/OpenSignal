@@ -61,9 +61,7 @@ impl SubscriptionManager {
       | Event::SimState { .. }
       | Event::ScopeOpened { .. }
       | Event::ScopeClosed { .. } => true,
-      _ => event
-        .scope()
-        .map_or(true, |scope| self.is_subscribed(scope)),
+      _ => event.scope().is_none_or(|scope| self.is_subscribed(scope)),
     }
   }
 

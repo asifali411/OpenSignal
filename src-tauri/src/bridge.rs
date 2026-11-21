@@ -24,7 +24,7 @@ use crate::{
       pin_kind::PinDir,
       value::LogicValue,
     },
-    simulator::Simulator,
+    simulator::{LogicSnapshot, Simulator},
     validation::{validate_directions, validate_net_widths, validate_widths, ValidationError},
   },
   subscription::{SubscriptionManager, SubscriptionSnapshot},
@@ -86,7 +86,11 @@ pub fn handle_batch(
       applied_mutation = true;
     }
 
-    events.extend(map_command_result(batch.seq_for(index), result));
+    events.extend(
+      map_command_result(batch.seq_for(index), result)
+        .into_iter()
+        .filter(|event| subscriptions.should_emit(event)),
+    );
   }
 
   if applied_mutation {
@@ -97,7 +101,6 @@ pub fn handle_batch(
   }
 
   events.push(Event::Ack);
-  let events = subscriptions.filter(events);
   EventBatch::new(batch.batch_id, batch.seq_start, events)
 }
 
@@ -905,56 +908,98 @@ fn step_simulation(simulator: &mut Simulator, ticks: u32) -> Result<Vec<Event>, 
   Ok(events)
 }
 
-fn state_value_events(simulator: &Simulator) -> Vec<Event> {
+fn changed_value_events(before: &LogicSnapshot, simulator: &Simulator) -> Vec<Event> {
   let mut events = Vec::new();
-  append_scope_values(&mut events, Scope::Root, &simulator.circuit);
+  append_changed_scope_values(
+    &mut events,
+    Scope::Root,
+    Some(&before.circuit),
+    &simulator.circuit,
+  );
 
   for def in simulator.defs.values() {
-    append_scope_values(&mut events, Scope::Chip { def_id: def.id }, &def.circuit);
+    let previous = before.defs.get(&def.id).map(|def| &def.circuit);
+    append_changed_scope_values(
+      &mut events,
+      Scope::Chip { def_id: def.id },
+      previous,
+      &def.circuit,
+    );
   }
 
   events
 }
 
-fn append_scope_values(events: &mut Vec<Event>, scope: Scope, circuit: &Circuit) {
-  for (pin_id, pin) in &circuit.pins {
-    events.push(Event::SetPin {
-      scope,
-      pin_id: *pin_id,
-      value: pin.value.clone(),
-    });
+fn append_changed_scope_values(
+  events: &mut Vec<Event>,
+  scope: Scope,
+  before: Option<&Circuit>,
+  after: &Circuit,
+) {
+  for (pin_id, pin) in &after.pins {
+    let changed = before
+      .and_then(|circuit| circuit.pins.get(pin_id))
+      .is_none_or(|previous| previous.value != pin.value);
+
+    if changed {
+      events.push(Event::SetPin {
+        scope,
+        pin_id: *pin_id,
+        value: pin.value.clone(),
+      });
+    }
   }
 
-  for (net_id, net) in &circuit.nets {
-    events.push(Event::SetNet {
-      scope,
-      net_id: *net_id,
-      value: net.value.clone(),
-    });
+  for (net_id, net) in &after.nets {
+    let changed = before
+      .and_then(|circuit| circuit.nets.get(net_id))
+      .is_none_or(|previous| previous.value != net.value);
+
+    if changed {
+      events.push(Event::SetNet {
+        scope,
+        net_id: *net_id,
+        value: net.value.clone(),
+      });
+    }
   }
 }
 
 fn undo_transaction(simulator: &mut Simulator) -> Result<Vec<Event>, RejectReason> {
+  if !simulator.can_undo() {
+    return Err(RejectReason::NotSupported {
+      detail: "nothing to undo".to_string(),
+    });
+  }
+
+  let before = simulator.snapshot();
   let Some(tx_id) = simulator.undo() else {
     return Err(RejectReason::NotSupported {
       detail: "nothing to undo".to_string(),
     });
   };
 
-  let mut events = state_value_events(simulator);
+  let mut events = changed_value_events(&before, simulator);
   events.push(Event::Undone { tx_id });
   events.push(history_event(simulator));
   Ok(events)
 }
 
 fn redo_transaction(simulator: &mut Simulator) -> Result<Vec<Event>, RejectReason> {
+  if !simulator.can_redo() {
+    return Err(RejectReason::NotSupported {
+      detail: "nothing to redo".to_string(),
+    });
+  }
+
+  let before = simulator.snapshot();
   let Some(tx_id) = simulator.redo() else {
     return Err(RejectReason::NotSupported {
       detail: "nothing to redo".to_string(),
     });
   };
 
-  let mut events = state_value_events(simulator);
+  let mut events = changed_value_events(&before, simulator);
   events.push(Event::Redone { tx_id });
   events.push(history_event(simulator));
   Ok(events)
@@ -2985,6 +3030,81 @@ mod tests {
     assert!(!simulator.can_redo());
     assert!(simulator.circuit.chips.contains_key(&second));
     assert!(!simulator.circuit.chips.contains_key(&first));
+  }
+
+  #[test]
+  fn changed_value_events_only_reports_modified_values() {
+    let mut simulator = Simulator::new();
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+    let unrelated_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let before = simulator.snapshot();
+
+    simulator
+      .circuit
+      .pins
+      .get_mut(&input_pins[0])
+      .unwrap()
+      .value = LogicValue::Bit(true);
+
+    let events = changed_value_events(&before, &simulator);
+
+    assert_eq!(
+      events,
+      vec![Event::SetPin {
+        scope: Scope::Root,
+        pin_id: input_pins[0],
+        value: LogicValue::Bit(true),
+      }]
+    );
+    assert!(events.iter().all(|event| {
+      !matches!(
+        event,
+        Event::SetPin { pin_id, .. } if unrelated_pins.contains(pin_id)
+      )
+    }));
+  }
+
+  #[test]
+  fn undo_emits_only_changed_deltas() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+    let unrelated_pins = setup_chip(&mut simulator, ChipKind::Nand);
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::SetInput {
+          scope: Scope::Root,
+          pin_id: input_pins[0],
+          value: LogicValue::Bit(true),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    let events = handle_batch(
+      &CommandBatch::new(2, 1, vec![Command::Undo]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      events
+        .events
+        .iter()
+        .filter(|event| matches!(event, Event::SetPin { .. }))
+        .count(),
+      1
+    );
+    assert!(events.events.iter().all(|event| {
+      !matches!(
+        event,
+        Event::SetPin { pin_id, .. } if unrelated_pins.contains(pin_id)
+      )
+    }));
   }
 
   #[test]

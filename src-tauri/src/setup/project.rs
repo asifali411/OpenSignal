@@ -76,7 +76,7 @@ pub fn create_new_project(app: tauri::AppHandle, name: String) -> Result<String,
   let json = serde_json::to_string(&projects)
     .expect("Failed to Create new Project")
     .into_bytes();
-  let _ = save_file(app, "projects.json".to_string(), json)?;
+  save_file(app, "projects.json".to_string(), json)?;
 
   Ok(id)
 }

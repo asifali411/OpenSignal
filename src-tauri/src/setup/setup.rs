@@ -8,5 +8,5 @@ pub fn setup_project(app: tauri::AppHandle) -> Result<Vec<u8>, String> {
     return Ok(b"[]".to_vec());
   }
 
-  Ok(read_file(app, "projects.json".to_string())?)
+  read_file(app, "projects.json".to_string())
 }
