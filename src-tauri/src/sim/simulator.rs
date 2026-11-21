@@ -70,6 +70,7 @@ impl Simulator {
 
     for chip in self.circuit.chips.values_mut() {
       chip.circuit = None;
+      chip.compiled = None;
     }
     self.circuit.rebuild_nets();
 
@@ -77,6 +78,7 @@ impl Simulator {
     for def in self.defs.values_mut() {
       for chip in def.circuit.chips.values_mut() {
         chip.circuit = None;
+        chip.compiled = None;
       }
       def.circuit.rebuild_nets();
       settle(
@@ -262,6 +264,7 @@ fn clear_custom_runtimes(circuit: &mut Circuit) {
   for chip in circuit.chips.values_mut() {
     if matches!(chip.kind, ChipKind::Custom(_)) {
       chip.circuit = None;
+      chip.compiled = None;
     }
   }
 }

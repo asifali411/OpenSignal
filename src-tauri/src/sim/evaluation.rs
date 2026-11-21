@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::sim::{
+  compiled::CompiledChip,
   components::{chip_def::ChipDefLogic, circuit::Circuit},
   primitives::{
     chip_kind::ChipKind,
@@ -286,7 +287,7 @@ fn evaluate_custom(
   defs: &HashMap<ChipDefId, ChipDefLogic>,
   chip_id: ChipInstId,
   def_id: ChipDefId,
-  depth: usize,
+  _depth: usize,
 ) -> Option<Vec<(PinId, LogicValue)>> {
   let def = defs.get(&def_id)?;
   let pin_order = circuit.chips.get(&chip_id)?.pin_order.clone();
@@ -295,7 +296,7 @@ fn evaluate_custom(
     return None;
   }
 
-  let child_sources: HashMap<PinId, LogicValue> = def
+  let sources: HashMap<PinId, LogicValue> = def
     .pins
     .iter()
     .zip(pin_order.iter())
@@ -308,24 +309,14 @@ fn evaluate_custom(
     })
     .collect();
 
-  if circuit
-    .chips
-    .get(&chip_id)
-    .map(|chip| chip.circuit.is_none())
-    .unwrap_or(false)
-  {
-    let runtime = def.circuit.clone();
-    circuit.chips.get_mut(&chip_id)?.circuit = Some(runtime);
-  }
-
-  let child = circuit.chips.get_mut(&chip_id)?.circuit.as_mut()?;
-  settle_inner(
-    child,
-    defs,
-    &child_sources,
-    MAX_SETTLE_ITERATIONS,
-    depth + 1,
-  );
+  let compiled = {
+    let chip = circuit.chips.get_mut(&chip_id)?;
+    let compiled = chip
+      .compiled
+      .get_or_insert_with(|| CompiledChip::compile(def, defs));
+    compiled.settle(&sources);
+    compiled
+  };
 
   let mut outputs = Vec::new();
   for (def_pin, parent_pin) in def.pins.iter().zip(pin_order.iter()) {
@@ -333,8 +324,8 @@ fn evaluate_custom(
       continue;
     }
 
-    if let Some(child_pin) = child.pins.get(&def_pin.id) {
-      outputs.push((*parent_pin, child_pin.value.clone()));
+    if let Some(value) = compiled.output(def_pin.id) {
+      outputs.push((*parent_pin, value.clone()));
     }
   }
 

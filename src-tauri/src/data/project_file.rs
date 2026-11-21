@@ -57,6 +57,7 @@ impl ProjectLogic {
 
     for chip in simulator.circuit.chips.values_mut() {
       chip.circuit = None;
+      chip.compiled = None;
     }
     simulator.circuit.rebuild_nets();
 
@@ -64,6 +65,7 @@ impl ProjectLogic {
     for def in simulator.defs.values_mut() {
       for chip in def.circuit.chips.values_mut() {
         chip.circuit = None;
+        chip.compiled = None;
       }
       def.circuit.rebuild_nets();
       settle(

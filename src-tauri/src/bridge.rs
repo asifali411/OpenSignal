@@ -243,6 +243,7 @@ fn clear_runtime_caches(circuit: &mut Circuit, affected: &HashSet<ChipDefId>) {
     if let ChipKind::Custom(def_id) = &chip.kind {
       if affected.contains(def_id) {
         chip.circuit = None;
+        chip.compiled = None;
       }
     }
   }
