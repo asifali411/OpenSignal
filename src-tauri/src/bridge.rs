@@ -69,17 +69,18 @@ pub fn handle_batch(
     return EventBatch::new(batch.batch_id, batch.seq_start, events);
   }
 
-  let is_history_command = batch
-    .cmds
+  let commands = coalesce_commands(&batch.cmds);
+  let is_history_command = commands
     .iter()
-    .any(|command| matches!(command, Command::Undo | Command::Redo));
-  let records_history = !is_history_command && batch.cmds.iter().any(is_history_mutation);
+    .any(|(_, command)| matches!(command, Command::Undo | Command::Redo));
+  let records_history =
+    !is_history_command && commands.iter().any(|(_, command)| is_history_mutation(command));
   let before = records_history.then(|| simulator.snapshot());
 
   let mut events = Vec::new();
   let mut applied_mutation = false;
 
-  for (index, command) in batch.cmds.iter().enumerate() {
+  for (index, command) in &commands {
     let result = apply_command(command, subscriptions, simulator);
 
     if result.is_ok() && is_history_mutation(command) {
@@ -87,7 +88,7 @@ pub fn handle_batch(
     }
 
     events.extend(
-      map_command_result(batch.seq_for(index), result)
+      map_command_result(batch.seq_for(*index), result)
         .into_iter()
         .filter(|event| subscriptions.should_emit(event)),
     );
@@ -101,7 +102,101 @@ pub fn handle_batch(
   }
 
   events.push(Event::Ack);
-  EventBatch::new(batch.batch_id, batch.seq_start, events)
+  EventBatch::new(batch.batch_id, batch.seq_start, coalesce_events(events))
+}
+
+fn coalesce_commands(cmds: &[Command]) -> Vec<(usize, Command)> {
+  let mut out: Vec<(usize, Command)> = Vec::with_capacity(cmds.len());
+
+  for (index, command) in cmds.iter().enumerate() {
+    let merged = out
+      .last()
+      .and_then(|(_, previous)| merge_command(previous, command));
+
+    if let Some(merged) = merged {
+      *out.last_mut().expect("checked above") = (index, merged);
+    } else {
+      out.push((index, command.clone()));
+    }
+  }
+
+  out
+}
+
+fn merge_command(previous: &Command, next: &Command) -> Option<Command> {
+  match (previous, next) {
+    (
+      Command::SetInput {
+        scope: previous_scope,
+        pin_id: previous_pin,
+        ..
+      },
+      Command::SetInput {
+        scope,
+        pin_id,
+        value,
+      },
+    ) if previous_scope == scope && previous_pin == pin_id => Some(Command::SetInput {
+      scope: *scope,
+      pin_id: *pin_id,
+      value: value.clone(),
+    }),
+    (
+      Command::Connect {
+        scope: previous_scope,
+        wire_id: previous_wire,
+        ..
+      },
+      Command::Connect {
+        scope,
+        wire_id,
+        ..
+      },
+    ) if previous_scope == scope && previous_wire == wire_id => Some(next.clone()),
+    (Command::Step { ticks: previous }, Command::Step { ticks }) => Some(Command::Step {
+      ticks: previous.saturating_add(*ticks),
+    }),
+    (Command::SetSimSpeed { .. }, Command::SetSimSpeed { ticks_per_second }) => {
+      Some(Command::SetSimSpeed {
+        ticks_per_second: *ticks_per_second,
+      })
+    }
+    _ => None,
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum CoalesceKey {
+  Pin(Scope, PinId),
+  Net(Scope, NetId),
+  Tick,
+}
+
+fn coalesce_events(events: Vec<Event>) -> Vec<Event> {
+  let mut out = Vec::with_capacity(events.len());
+  let mut slots: HashMap<CoalesceKey, usize> = HashMap::new();
+
+  for event in events {
+    let key = match &event {
+      Event::SetPin { scope, pin_id, .. } => Some(CoalesceKey::Pin(*scope, *pin_id)),
+      Event::SetNet { scope, net_id, .. } => Some(CoalesceKey::Net(*scope, *net_id)),
+      Event::Tick { .. } => Some(CoalesceKey::Tick),
+      _ => None,
+    };
+
+    if let Some(key) = key {
+      if let Some(&slot) = slots.get(&key) {
+        out[slot] = event;
+        continue;
+      }
+
+      slots.insert(key, out.len());
+    }
+
+    out.push(event);
+  }
+
+  out
 }
 
 fn is_history_mutation(command: &Command) -> bool {
@@ -3126,5 +3221,161 @@ mod tests {
         ..
       })
     ));
+  }
+
+  #[test]
+  fn adjacent_set_input_commands_coalesce_to_last_value() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let input_pins = setup_chip(&mut simulator, ChipKind::In1);
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![
+          Command::SetInput {
+            scope: Scope::Root,
+            pin_id: input_pins[0],
+            value: LogicValue::Bit(true),
+          },
+          Command::SetInput {
+            scope: Scope::Root,
+            pin_id: input_pins[0],
+            value: LogicValue::Bit(false),
+          },
+          Command::SetInput {
+            scope: Scope::Root,
+            pin_id: input_pins[0],
+            value: LogicValue::Bit(true),
+          },
+        ],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(
+      simulator.circuit.pins[&input_pins[0]].value,
+      LogicValue::Bit(true)
+    );
+
+    let pin_events: Vec<&Event> = events
+      .events
+      .iter()
+      .filter(|event| {
+        matches!(
+          event,
+          Event::SetPin { pin_id, .. } if *pin_id == input_pins[0]
+        )
+      })
+      .collect();
+
+    assert_eq!(pin_events.len(), 1);
+    assert!(matches!(
+      pin_events[0],
+      Event::SetPin {
+        value: LogicValue::Bit(true),
+        ..
+      }
+    ));
+  }
+
+  #[test]
+  fn duplicate_connect_commands_coalesce_into_one_wire() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let source_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let sink_pins = setup_chip(&mut simulator, ChipKind::Not);
+    let wire_id = WireId(Uuid::new_v4());
+    let command = Command::Connect {
+      scope: Scope::Root,
+      wire_id,
+      from_pin: source_pins[1],
+      to_pin: sink_pins[0],
+    };
+
+    let events = handle_batch(
+      &CommandBatch::new(1, 0, vec![command.clone(), command]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(simulator.circuit.wires.len(), 1);
+    assert_eq!(
+      events
+        .events
+        .iter()
+        .filter(|event| matches!(event, Event::WireAdded { .. }))
+        .count(),
+      1
+    );
+    assert!(!events
+      .events
+      .iter()
+      .any(|event| matches!(event, Event::Rejected { .. })));
+  }
+
+  #[test]
+  fn step_commands_coalesce_into_one_tick_event() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+
+    let events = handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::Step { ticks: 1 }, Command::Step { ticks: 2 }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(simulator.tick, 3);
+    assert_eq!(
+      events
+        .events
+        .iter()
+        .filter(|event| matches!(event, Event::Tick { .. }))
+        .count(),
+      1
+    );
+    assert!(events
+      .events
+      .iter()
+      .any(|event| matches!(event, Event::Tick { tick: 3 })));
+  }
+
+  #[test]
+  fn coalesce_events_keeps_last_value_and_tick() {
+    let pin_id = PinId(Uuid::new_v4());
+    let events = coalesce_events(vec![
+      Event::SetPin {
+        scope: Scope::Root,
+        pin_id,
+        value: LogicValue::Bit(true),
+      },
+      Event::Tick { tick: 1 },
+      Event::SetPin {
+        scope: Scope::Root,
+        pin_id,
+        value: LogicValue::Bit(false),
+      },
+      Event::Tick { tick: 2 },
+      Event::Ack,
+    ]);
+
+    assert_eq!(
+      events,
+      vec![
+        Event::SetPin {
+          scope: Scope::Root,
+          pin_id,
+          value: LogicValue::Bit(false),
+        },
+        Event::Tick { tick: 2 },
+        Event::Ack,
+      ]
+    );
   }
 }

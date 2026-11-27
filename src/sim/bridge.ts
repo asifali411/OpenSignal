@@ -17,8 +17,50 @@ const EVENT_CHANNEL = "sim://events";
 
 let nextBatchId = 1;
 let nextSeq = 0;
+let inFlight: Promise<void> = Promise.resolve();
 
-const submitCommands = async (cmds: Command[]): Promise<EventBatch> => {
+const sameScope = (a: Scope, b: Scope): boolean =>
+  a.type === "root" ? b.type === "root" : b.type === "chip" && a.defId === b.defId;
+
+const coalesceCommands = (cmds: Command[]): Command[] => {
+  const out: Command[] = [];
+
+  for (const command of cmds) {
+    const previous = out[out.length - 1];
+
+    if (
+      previous?.type === "set_input" &&
+      command.type === "set_input" &&
+      sameScope(previous.scope, command.scope) &&
+      previous.pinId === command.pinId
+    ) {
+      out[out.length - 1] = command;
+    } else if (
+      previous?.type === "connect" &&
+      command.type === "connect" &&
+      sameScope(previous.scope, command.scope) &&
+      previous.wireId === command.wireId
+    ) {
+      out[out.length - 1] = command;
+    } else if (previous?.type === "step" && command.type === "step") {
+      out[out.length - 1] = {
+        type: "step",
+        ticks: previous.ticks + command.ticks,
+      };
+    } else if (
+      previous?.type === "set_sim_speed" &&
+      command.type === "set_sim_speed"
+    ) {
+      out[out.length - 1] = command;
+    } else {
+      out.push(command);
+    }
+  }
+
+  return out;
+};
+
+const sendBatch = (cmds: Command[]): Promise<EventBatch> => {
   const batch: CommandBatch = {
     v: PROTOCOL_VERSION,
     batchId: nextBatchId++,
@@ -27,6 +69,15 @@ const submitCommands = async (cmds: Command[]): Promise<EventBatch> => {
   };
   nextSeq += cmds.length;
   return invoke<EventBatch>("submit_commands", { batch });
+};
+
+const submitCommands = (cmds: Command[]): Promise<EventBatch> => {
+  const run = inFlight.then(() => sendBatch(coalesceCommands(cmds)));
+  inFlight = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
 };
 
 const onSimEvents = (
