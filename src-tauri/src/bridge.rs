@@ -73,8 +73,10 @@ pub fn handle_batch(
   let is_history_command = commands
     .iter()
     .any(|(_, command)| matches!(command, Command::Undo | Command::Redo));
-  let records_history =
-    !is_history_command && commands.iter().any(|(_, command)| is_history_mutation(command));
+  let records_history = !is_history_command
+    && commands
+      .iter()
+      .any(|(_, command)| is_history_mutation(command));
   let before = records_history.then(|| simulator.snapshot());
 
   let mut events = Vec::new();
@@ -147,11 +149,7 @@ fn merge_command(previous: &Command, next: &Command) -> Option<Command> {
         wire_id: previous_wire,
         ..
       },
-      Command::Connect {
-        scope,
-        wire_id,
-        ..
-      },
+      Command::Connect { scope, wire_id, .. },
     ) if previous_scope == scope && previous_wire == wire_id => Some(next.clone()),
     (Command::Step { ticks: previous }, Command::Step { ticks }) => Some(Command::Step {
       ticks: previous.saturating_add(*ticks),

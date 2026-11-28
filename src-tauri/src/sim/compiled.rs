@@ -302,26 +302,29 @@ fn merger_node(circuit: &Circuit, chip: &Chip, slots: &HashMap<PinId, usize>) ->
 }
 
 fn ordered_pins(circuit: &Circuit, chip: &Chip, dirs: &[PinDir]) -> Vec<PinId> {
+  if !chip.pin_order.is_empty() {
+    return chip
+      .pin_order
+      .iter()
+      .copied()
+      .filter(|pin_id| {
+        circuit
+          .pins
+          .get(pin_id)
+          .map(|pin| pin.chip == chip.id && dirs.contains(&pin.dir))
+          .unwrap_or(false)
+      })
+      .collect();
+  }
+
   let mut pins: Vec<_> = circuit
     .pins
     .values()
     .filter(|pin| pin.chip == chip.id && dirs.contains(&pin.dir))
     .collect();
 
-  if chip.pin_order.is_empty() {
-    pins.sort_by_key(|pin| pin.id.0);
-    return pins.into_iter().map(|pin| pin.id).collect();
-  }
-
-  let mut ordered = Vec::with_capacity(pins.len());
-
-  for pin_id in &chip.pin_order {
-    if let Some(position) = pins.iter().position(|pin| pin.id == *pin_id) {
-      ordered.push(pins.swap_remove(position).id);
-    }
-  }
-
-  ordered
+  pins.sort_by_key(|pin| pin.id.0);
+  pins.into_iter().map(|pin| pin.id).collect()
 }
 
 fn resolve(drivers: &[usize], slots: &[LogicValue]) -> LogicValue {

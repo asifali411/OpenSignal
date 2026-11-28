@@ -144,11 +144,9 @@ fn settle_inner(
         ChipKind::Splitter => evaluate_splitter(circuit, chip_id, &pin_order, &input_values),
         ChipKind::Merger => evaluate_merger(circuit, chip_id, &pin_order, &input_values),
         _ => evaluate_kind(&kind, &input_values).map(|output| {
-          circuit
-            .pins
-            .values()
-            .filter(|pin| pin.chip == chip_id && matches!(pin.dir, PinDir::Out | PinDir::InOut))
-            .map(|pin| (pin.id, output.clone()))
+          output_pin_ids(circuit, chip_id, &pin_order)
+            .into_iter()
+            .map(|pin_id| (pin_id, output.clone()))
             .collect()
         }),
       };
@@ -186,6 +184,15 @@ fn ordered_inputs(
   chip_id: ChipInstId,
   pin_order: &[PinId],
 ) -> Vec<crate::sim::components::pin::Pin> {
+  if !pin_order.is_empty() {
+    return pin_order
+      .iter()
+      .filter_map(|pin_id| circuit.pins.get(pin_id))
+      .filter(|pin| pin.chip == chip_id && matches!(pin.dir, PinDir::In))
+      .cloned()
+      .collect();
+  }
+
   let mut inputs: Vec<_> = circuit
     .pins
     .values()
@@ -193,17 +200,7 @@ fn ordered_inputs(
     .cloned()
     .collect();
 
-  if pin_order.is_empty() {
-    inputs.sort_by_key(|pin| pin.id.0);
-  } else {
-    inputs.sort_by_key(|pin| {
-      pin_order
-        .iter()
-        .position(|id| *id == pin.id)
-        .unwrap_or(usize::MAX)
-    });
-  }
-
+  inputs.sort_by_key(|pin| pin.id.0);
   inputs
 }
 
