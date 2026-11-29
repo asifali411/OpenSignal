@@ -1,6 +1,6 @@
 import { useState } from "react";
 import styles from "./Home.module.css";
-import { ArrowRight, CircuitBoard, Settings } from "lucide-react";
+import { ArrowRight, Cpu, Settings } from "lucide-react";
 import CreateProjectDialog from "../../components/dialog/create-project/CreateProjectDialog";
 import { useToast } from "../../providers/ToastProvider";
 import { useNavigate } from "react-router-dom";
@@ -53,7 +53,7 @@ const Home = () => {
     {
       title: "Open Project",
       desc: "Continue an existing project",
-      icon: CircuitBoard,
+      icon: Cpu,
       onClick: () => {
         setOpenOpenDialog(true);
       },
@@ -79,8 +79,6 @@ const Home = () => {
         </section>
 
         <section className={styles.workspace}>
-          <div className={`${styles.panel} ${styles.diagramPanel}`}></div>
-
           <div className={styles.controls}>
             <div className={styles.actions}>
               {Actions.map((a) => (

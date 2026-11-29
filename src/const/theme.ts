@@ -1,28 +1,28 @@
 const theme = {
-  primary: [142, 138, 187],
-  secondary: [113, 109, 152],
-  accent: [176, 171, 224],
+  primary: [155, 150, 196],
+  secondary: [128, 134, 172],
+  accent: [180, 142, 173],
 
-  success: [132, 200, 174],
-  warning: [227, 191, 130],
-  error: [229, 141, 148],
+  success: [163, 190, 140],
+  warning: [235, 203, 139],
+  error: [191, 97, 106],
 
-  green: [131, 199, 116],
-  yellow: [227, 191, 130],
-  red: [229, 141, 148],
-  neutral: [113, 109, 152],
-  black: [44, 42, 64],
+  green: [163, 190, 140],
+  yellow: [235, 203, 139],
+  red: [191, 97, 106],
+  neutral: [76, 86, 106],
+  black: [46, 52, 64],
 
-  borderPrimary: [94, 91, 122],
-  borderSecondary: [80, 77, 105],
-  borderLight: [109, 106, 137],
+  borderPrimary: [76, 86, 106],
+  borderSecondary: [67, 76, 94],
+  borderLight: [94, 105, 126],
 
-  bg: [48, 46, 70],
-  surface: [59, 57, 83],
-  card: [67, 65, 94],
+  bg: [46, 52, 64],
+  surface: [59, 66, 82],
+  card: [67, 76, 94],
 
-  textPrimary: [244, 242, 250],
-  textSecondary: [180, 177, 198],
+  textPrimary: [236, 239, 244],
+  textSecondary: [216, 222, 233],
 };
 
 const pastelColors = [
@@ -48,7 +48,4 @@ const pastelColors = [
   [200, 168, 188],
 ];
 
-export {
-  theme,
-  pastelColors,
-}
+export { theme, pastelColors };

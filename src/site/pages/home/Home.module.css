@@ -48,8 +48,9 @@
 .workspace {
   width: 100%;
 
-  display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 0.85fr);
+  display: flex;
+  justify-content: center;
+  align-items: center;
   gap: var(--space-5);
 
   flex: 1;
@@ -65,10 +66,6 @@
   border-radius: var(--radius-panel);
 
   overflow: hidden;
-}
-
-.diagramPanel {
-  margin: var(--space-6);
 }
 
 .actionsPanel {
@@ -87,6 +84,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
+  min-width: 40vw;
 
   gap: var(--space-3);
   padding: var(--space-6);
@@ -102,7 +100,7 @@
   align-items: center;
   gap: var(--space-4);
 
-  border: 1px solid var(--color-border-primary);
+  border: none;
   border-radius: var(--radius-card);
 
   background-color: var(--color-surface);
@@ -118,8 +116,6 @@
 }
 
 .action:hover {
-  background-color: var(--color-bg);
-  border-color: var(--color-border-light);
   transform: translateX(3px);
 }
 
@@ -215,10 +211,6 @@
 
   .actions {
     padding: var(--space-5);
-  }
-
-  .diagramPanel {
-    display: none;
   }
 }
 
