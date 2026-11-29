@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::sim::{
   components::{chip::Chip, circuit::Circuit, net::Net, pin::Pin},
-  evaluation::{settle, MAX_SETTLE_ITERATIONS},
+  evaluation::{settle, settle_with_status, SettleStatus, MAX_SETTLE_ITERATIONS},
   primitives::{
     chip_kind::ChipKind,
     id::{ChipInstId, NetId, PinId},
@@ -61,6 +61,46 @@ fn settle_values(
     .iter()
     .map(|(&id, pin)| (id, pin.value.clone()))
     .collect()
+}
+
+#[test]
+fn not_feedback_oscillates() {
+  let mut circuit = Circuit::new();
+  let (input, output) = gate(&mut circuit, ChipKind::Not, 1);
+  connect(&mut circuit, output, input[0]);
+
+  circuit.pins.get_mut(&output).unwrap().value = LogicValue::Bit(false);
+
+  let outcome = settle_with_status(
+    &mut circuit,
+    &HashMap::new(),
+    &HashMap::new(),
+    MAX_SETTLE_ITERATIONS,
+  );
+
+  assert_eq!(outcome.status, SettleStatus::Oscillating);
+}
+
+#[test]
+fn stable_gate_chain_reports_stable() {
+  let mut circuit = Circuit::new();
+  let source = source(&mut circuit);
+  let (input, output) = gate(&mut circuit, ChipKind::Not, 1);
+  connect(&mut circuit, source, input[0]);
+
+  let sources = HashMap::from([(source, LogicValue::Bit(false))]);
+  let outcome = settle_with_status(
+    &mut circuit,
+    &HashMap::new(),
+    &sources,
+    MAX_SETTLE_ITERATIONS,
+  );
+
+  assert_eq!(outcome.status, SettleStatus::Stable);
+  assert_eq!(
+    circuit.pins.get(&output).map(|pin| pin.value.clone()),
+    Some(LogicValue::Bit(true))
+  );
 }
 
 #[test]

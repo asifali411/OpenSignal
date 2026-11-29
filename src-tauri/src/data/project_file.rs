@@ -9,7 +9,7 @@ use crate::{
   protocol::Scope,
   sim::{
     components::{chip_def::ChipDefLogic, circuit::Circuit},
-    evaluation::{settle, MAX_SETTLE_ITERATIONS},
+    evaluation::{settle_with_status, MAX_SETTLE_ITERATIONS},
     primitives::{
       id::{NetId, PinId},
       value::LogicValue,
@@ -62,26 +62,35 @@ impl ProjectLogic {
     simulator.circuit.rebuild_nets();
 
     let defs = simulator.defs.clone();
+    let mut stable = true;
+
     for def in simulator.defs.values_mut() {
       for chip in def.circuit.chips.values_mut() {
         chip.circuit = None;
         chip.compiled = None;
       }
       def.circuit.rebuild_nets();
-      settle(
+      stable &= settle_with_status(
         &mut def.circuit,
         &defs,
         &HashMap::new(),
         MAX_SETTLE_ITERATIONS,
-      );
+      )
+      .is_stable();
     }
 
-    settle(
+    stable &= settle_with_status(
       &mut simulator.circuit,
       &defs,
       &HashMap::new(),
       MAX_SETTLE_ITERATIONS,
-    );
+    )
+    .is_stable();
+
+    simulator.stable = stable;
+    if !stable {
+      simulator.running = false;
+    }
   }
 }
 
@@ -123,6 +132,7 @@ pub struct LoadedProject {
   pub tick: u64,
   pub ticks_per_second: u32,
   pub running: bool,
+  pub stable: bool,
 }
 
 fn project_path(project_id: &str) -> String {
@@ -231,6 +241,7 @@ pub fn load_project(
     tick: simulator.tick,
     ticks_per_second: simulator.ticks_per_second,
     running: simulator.running,
+    stable: simulator.stable,
   };
 
   Ok(Some(loaded))

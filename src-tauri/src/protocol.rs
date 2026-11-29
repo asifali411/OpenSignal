@@ -135,6 +135,7 @@ pub enum Event {
     running: bool,
     tick: u64,
     ticks_per_second: u32,
+    stable: bool,
   },
   ScopeOpened {
     scope: Scope,

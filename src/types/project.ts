@@ -47,6 +47,7 @@ type LoadedProject = {
   tick: number;
   ticksPerSecond: number;
   running: boolean;
+  stable: boolean;
 };
 
 export {

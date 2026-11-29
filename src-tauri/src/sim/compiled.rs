@@ -1,8 +1,11 @@
-use std::collections::HashMap;
+use std::{
+  collections::{hash_map::DefaultHasher, HashMap, HashSet},
+  hash::{Hash, Hasher},
+};
 
 use crate::sim::{
   components::{chip::Chip, chip_def::ChipDefLogic, circuit::Circuit},
-  evaluation::{evaluate_kind, MAX_SETTLE_ITERATIONS},
+  evaluation::{evaluate_kind, SettleStatus, MAX_SETTLE_ITERATIONS},
   primitives::{
     chip_kind::ChipKind,
     id::{ChipDefId, PinId},
@@ -56,12 +59,16 @@ impl CompiledChip {
     builder.compiled(def, &top_slots)
   }
 
-  pub fn settle(&mut self, sources: &HashMap<PinId, LogicValue>) {
+  pub fn settle(&mut self, sources: &HashMap<PinId, LogicValue>) -> SettleStatus {
     for (pin_id, slot) in &self.input_slots {
       if let Some(value) = sources.get(pin_id) {
         self.slots[*slot] = value.clone();
       }
     }
+
+    let mut status = SettleStatus::Unsettled;
+    let mut seen = HashSet::new();
+    seen.insert(self.signature());
 
     for _ in 0..MAX_SETTLE_ITERATIONS {
       let mut changed = false;
@@ -102,9 +109,31 @@ impl CompiledChip {
       }
 
       if !changed {
+        status = SettleStatus::Stable;
+        break;
+      }
+
+      if !seen.insert(self.signature()) {
+        status = SettleStatus::Oscillating;
         break;
       }
     }
+
+    status
+  }
+
+  fn signature(&self) -> u64 {
+    let mut hasher = DefaultHasher::new();
+
+    for value in &self.slots {
+      value.hash(&mut hasher);
+    }
+
+    for value in &self.net_values {
+      value.hash(&mut hasher);
+    }
+
+    hasher.finish()
   }
 
   pub fn output(&self, pin_id: PinId) -> Option<&LogicValue> {

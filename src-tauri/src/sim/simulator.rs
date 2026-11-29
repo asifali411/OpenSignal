@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::sim::{
   components::{chip_def::ChipDefLogic, circuit::Circuit},
-  evaluation::{settle, ValueChange, MAX_SETTLE_ITERATIONS},
+  evaluation::{settle_with_status, ValueChange, MAX_SETTLE_ITERATIONS},
   evaluation_queue::EvaluationQueue,
   primitives::{
     chip_kind::ChipKind,
@@ -34,6 +34,7 @@ pub struct Simulator {
   pub tick: u64,
   pub ticks_per_second: u32,
   pub running: bool,
+  pub stable: bool,
   pub undo_stack: Vec<LogicTransaction>,
   pub redo_stack: Vec<LogicTransaction>,
 }
@@ -51,6 +52,7 @@ impl Simulator {
       tick: 0,
       ticks_per_second: 1,
       running: false,
+      stable: true,
       undo_stack: Vec::new(),
       redo_stack: Vec::new(),
     }
@@ -75,26 +77,32 @@ impl Simulator {
     self.circuit.rebuild_nets();
 
     let defs = self.defs.clone();
+    let mut stable = true;
+
     for def in self.defs.values_mut() {
       for chip in def.circuit.chips.values_mut() {
         chip.circuit = None;
         chip.compiled = None;
       }
       def.circuit.rebuild_nets();
-      settle(
+      stable &= settle_with_status(
         &mut def.circuit,
         &defs,
         &HashMap::new(),
         MAX_SETTLE_ITERATIONS,
-      );
+      )
+      .is_stable();
     }
 
-    settle(
+    stable &= settle_with_status(
       &mut self.circuit,
       &defs,
       &HashMap::new(),
       MAX_SETTLE_ITERATIONS,
-    );
+    )
+    .is_stable();
+
+    self.stable = stable;
   }
 
   pub fn record_transaction(&mut self, tx_id: u64, before: LogicSnapshot) {
@@ -203,12 +211,14 @@ impl Simulator {
     }
 
     let defs = self.defs.clone();
-    changes.extend(settle(
+    let outcome = settle_with_status(
       &mut self.circuit,
       &defs,
       &HashMap::new(),
       MAX_SETTLE_ITERATIONS,
-    ));
+    );
+    self.stable = outcome.is_stable();
+    changes.extend(outcome.changes);
     self.tick += 1;
     changes
   }

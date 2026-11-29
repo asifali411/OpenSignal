@@ -1,4 +1,7 @@
-use std::collections::HashMap;
+use std::{
+  collections::{hash_map::DefaultHasher, HashMap, HashSet},
+  hash::{Hash, Hasher},
+};
 
 use crate::sim::{
   compiled::CompiledChip,
@@ -18,6 +21,39 @@ pub const MAX_SETTLE_ITERATIONS: usize = 256;
 pub enum ValueChange {
   Pin { pin_id: PinId, value: LogicValue },
   Net { net_id: NetId, value: LogicValue },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettleStatus {
+  Stable,
+  Oscillating,
+  Unsettled,
+}
+
+impl SettleStatus {
+  pub fn is_stable(self) -> bool {
+    matches!(self, Self::Stable)
+  }
+
+  fn combine(self, other: Self) -> Self {
+    match (self, other) {
+      (Self::Oscillating, _) | (_, Self::Oscillating) => Self::Oscillating,
+      (Self::Unsettled, _) | (_, Self::Unsettled) => Self::Unsettled,
+      _ => Self::Stable,
+    }
+  }
+}
+
+#[derive(Debug, Clone)]
+pub struct SettleOutcome {
+  pub changes: Vec<ValueChange>,
+  pub status: SettleStatus,
+}
+
+impl SettleOutcome {
+  pub fn is_stable(&self) -> bool {
+    self.status.is_stable()
+  }
 }
 
 pub fn evaluate_kind(kind: &ChipKind, inputs: &[LogicValue]) -> Option<LogicValue> {
@@ -43,6 +79,15 @@ pub fn settle(
   source_values: &HashMap<PinId, LogicValue>,
   max_iterations: usize,
 ) -> Vec<ValueChange> {
+  settle_with_status(circuit, defs, source_values, max_iterations).changes
+}
+
+pub fn settle_with_status(
+  circuit: &mut Circuit,
+  defs: &HashMap<ChipDefId, ChipDefLogic>,
+  source_values: &HashMap<PinId, LogicValue>,
+  max_iterations: usize,
+) -> SettleOutcome {
   settle_inner(circuit, defs, source_values, max_iterations, 0)
 }
 
@@ -52,9 +97,12 @@ fn settle_inner(
   source_values: &HashMap<PinId, LogicValue>,
   max_iterations: usize,
   depth: usize,
-) -> Vec<ValueChange> {
+) -> SettleOutcome {
   if depth > defs.len() {
-    return Vec::new();
+    return SettleOutcome {
+      changes: Vec::new(),
+      status: SettleStatus::Unsettled,
+    };
   }
 
   let mut changes = Vec::new();
@@ -73,8 +121,13 @@ fn settle_inner(
     }
   }
 
+  let mut status = SettleStatus::Unsettled;
+  let mut seen = HashSet::new();
+  seen.insert(circuit_signature(circuit));
+
   for _ in 0..max_iterations {
     let mut changed = false;
+    let mut iteration_status = SettleStatus::Stable;
 
     let pin_values: HashMap<PinId, LogicValue> = circuit
       .pins
@@ -139,17 +192,28 @@ fn settle_inner(
 
       let input_values: Vec<LogicValue> = inputs.iter().map(|pin| pin.value.clone()).collect();
 
-      let outputs = match &kind {
+      let (outputs, chip_status) = match &kind {
         ChipKind::Custom(def_id) => evaluate_custom(circuit, defs, chip_id, *def_id, depth),
-        ChipKind::Splitter => evaluate_splitter(circuit, chip_id, &pin_order, &input_values),
-        ChipKind::Merger => evaluate_merger(circuit, chip_id, &pin_order, &input_values),
-        _ => evaluate_kind(&kind, &input_values).map(|output| {
-          output_pin_ids(circuit, chip_id, &pin_order)
-            .into_iter()
-            .map(|pin_id| (pin_id, output.clone()))
-            .collect()
-        }),
+        ChipKind::Splitter => (
+          evaluate_splitter(circuit, chip_id, &pin_order, &input_values),
+          SettleStatus::Stable,
+        ),
+        ChipKind::Merger => (
+          evaluate_merger(circuit, chip_id, &pin_order, &input_values),
+          SettleStatus::Stable,
+        ),
+        _ => (
+          evaluate_kind(&kind, &input_values).map(|output| {
+            output_pin_ids(circuit, chip_id, &pin_order)
+              .into_iter()
+              .map(|pin_id| (pin_id, output.clone()))
+              .collect()
+          }),
+          SettleStatus::Stable,
+        ),
       };
+
+      iteration_status = iteration_status.combine(chip_status);
 
       let Some(outputs) = outputs else {
         continue;
@@ -171,12 +235,39 @@ fn settle_inner(
       }
     }
 
+    if !iteration_status.is_stable() {
+      status = iteration_status;
+      break;
+    }
+
     if !changed {
+      status = SettleStatus::Stable;
+      break;
+    }
+
+    if !seen.insert(circuit_signature(circuit)) {
+      status = SettleStatus::Oscillating;
       break;
     }
   }
 
-  changes
+  SettleOutcome { changes, status }
+}
+
+fn circuit_signature(circuit: &Circuit) -> u64 {
+  let mut hasher = DefaultHasher::new();
+
+  for (pin_id, pin) in &circuit.pins {
+    pin_id.hash(&mut hasher);
+    pin.value.hash(&mut hasher);
+  }
+
+  for (net_id, net) in &circuit.nets {
+    net_id.hash(&mut hasher);
+    net.value.hash(&mut hasher);
+  }
+
+  hasher.finish()
 }
 
 fn ordered_inputs(
@@ -285,12 +376,20 @@ fn evaluate_custom(
   chip_id: ChipInstId,
   def_id: ChipDefId,
   _depth: usize,
-) -> Option<Vec<(PinId, LogicValue)>> {
-  let def = defs.get(&def_id)?;
-  let pin_order = circuit.chips.get(&chip_id)?.pin_order.clone();
+) -> (Option<Vec<(PinId, LogicValue)>>, SettleStatus) {
+  let Some(def) = defs.get(&def_id) else {
+    return (None, SettleStatus::Stable);
+  };
+  let Some(pin_order) = circuit
+    .chips
+    .get(&chip_id)
+    .map(|chip| chip.pin_order.clone())
+  else {
+    return (None, SettleStatus::Stable);
+  };
 
   if pin_order.len() != def.pins.len() {
-    return None;
+    return (None, SettleStatus::Stable);
   }
 
   let sources: HashMap<PinId, LogicValue> = def
@@ -306,13 +405,15 @@ fn evaluate_custom(
     })
     .collect();
 
-  let compiled = {
-    let chip = circuit.chips.get_mut(&chip_id)?;
+  let (compiled, status) = {
+    let Some(chip) = circuit.chips.get_mut(&chip_id) else {
+      return (None, SettleStatus::Stable);
+    };
     let compiled = chip
       .compiled
       .get_or_insert_with(|| CompiledChip::compile(def, defs));
-    compiled.settle(&sources);
-    compiled
+    let status = compiled.settle(&sources);
+    (compiled, status)
   };
 
   let mut outputs = Vec::new();
@@ -326,5 +427,5 @@ fn evaluate_custom(
     }
   }
 
-  Some(outputs)
+  (Some(outputs), status)
 }

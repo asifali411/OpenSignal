@@ -124,6 +124,7 @@ type Event =
       running: boolean;
       tick: number;
       ticksPerSecond: number;
+      stable: boolean;
     }
   | { type: "scope_opened"; scope: Scope }
   | { type: "scope_closed"; scope: Scope }

@@ -17,7 +17,7 @@ use crate::{
       pin::Pin,
       wire::Wire,
     },
-    evaluation::{settle, ValueChange},
+    evaluation::{settle_with_status, ValueChange},
     primitives::{
       chip_kind::ChipKind,
       id::{ChipDefId, ChipInstId, NetId, PinId, WireId},
@@ -78,6 +78,9 @@ pub fn handle_batch(
       .iter()
       .any(|(_, command)| is_history_mutation(command));
   let before = records_history.then(|| simulator.snapshot());
+  let was_running = simulator.running;
+  let was_stable = simulator.stable;
+  let was_ticks_per_second = simulator.ticks_per_second;
 
   let mut events = Vec::new();
   let mut applied_mutation = false;
@@ -103,8 +106,39 @@ pub fn handle_batch(
     }
   }
 
+  if !simulator.stable {
+    simulator.running = false;
+  }
+
+  if simulator.running != was_running
+    || simulator.stable != was_stable
+    || simulator.ticks_per_second != was_ticks_per_second
+  {
+    events.push(sim_state_event(simulator));
+  }
+
   events.push(Event::Ack);
   EventBatch::new(batch.batch_id, batch.seq_start, coalesce_events(events))
+}
+
+fn refresh_root_stability(simulator: &mut Simulator) {
+  let defs = simulator.defs.clone();
+  let outcome = settle_with_status(
+    &mut simulator.circuit,
+    &defs,
+    &HashMap::new(),
+    crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+  );
+  simulator.stable = outcome.is_stable();
+}
+
+fn sim_state_event(simulator: &Simulator) -> Event {
+  Event::SimState {
+    running: simulator.running,
+    tick: simulator.tick,
+    ticks_per_second: simulator.ticks_per_second,
+    stable: simulator.stable,
+  }
 }
 
 fn coalesce_commands(cmds: &[Command]) -> Vec<(usize, Command)> {
@@ -302,15 +336,14 @@ fn resync_definition(simulator: &mut Simulator, def_id: ChipDefId) -> Vec<Event>
     });
   }
 
-  events.extend(value_change_events(
-    Scope::Root,
-    settle(
-      &mut simulator.circuit,
-      &defs,
-      &HashMap::new(),
-      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
-    ),
-  ));
+  let outcome = settle_with_status(
+    &mut simulator.circuit,
+    &defs,
+    &HashMap::new(),
+    crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+  );
+  simulator.stable = outcome.is_stable();
+  events.extend(value_change_events(Scope::Root, outcome.changes));
 
   events
 }
@@ -578,12 +611,13 @@ fn add_chip(
     circuit.add_pin(logic_pin);
   }
 
-  settle(
+  let settle_status = settle_with_status(
     circuit,
     &defs,
     &HashMap::new(),
     crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
-  );
+  )
+  .status;
 
   let mut events = Vec::with_capacity(1 + pin_ids.len());
   events.push(Event::ChipAdded {
@@ -602,6 +636,10 @@ fn add_chip(
       pin_id,
       value: pin.value.clone(),
     });
+  }
+
+  if matches!(scope, Scope::Root) {
+    simulator.stable = settle_status.is_stable();
   }
 
   Ok(events)
@@ -647,6 +685,10 @@ fn remove_chip(
       .into_iter()
       .map(|wire_id| Event::WireRemoved { scope, wire_id }),
   );
+
+  if matches!(scope, Scope::Root) {
+    refresh_root_stability(simulator);
+  }
 
   Ok(events)
 }
@@ -754,15 +796,18 @@ fn connect(
     from_pin,
     to_pin,
   }];
-  events.extend(value_change_events(
-    scope,
-    settle(
-      circuit,
-      &defs,
-      &HashMap::new(),
-      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
-    ),
-  ));
+  let outcome = settle_with_status(
+    circuit,
+    &defs,
+    &HashMap::new(),
+    crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+  );
+  let stable = outcome.is_stable();
+  events.extend(value_change_events(scope, outcome.changes));
+
+  if matches!(scope, Scope::Root) {
+    simulator.stable = stable;
+  }
 
   Ok(events)
 }
@@ -779,6 +824,10 @@ fn disconnect(
   }
 
   circuit.rebuild_nets();
+
+  if matches!(scope, Scope::Root) {
+    refresh_root_stability(simulator);
+  }
 
   Ok(vec![Event::WireRemoved { scope, wire_id }])
 }
@@ -843,15 +892,18 @@ fn set_input(
   }
 
   let source_values = HashMap::from([(pin_id, value)]);
-  events.extend(value_change_events(
-    scope,
-    settle(
-      circuit,
-      &defs,
-      &source_values,
-      crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
-    ),
-  ));
+  let outcome = settle_with_status(
+    circuit,
+    &defs,
+    &source_values,
+    crate::sim::evaluation::MAX_SETTLE_ITERATIONS,
+  );
+  let stable = outcome.is_stable();
+  events.extend(value_change_events(scope, outcome.changes));
+
+  if matches!(scope, Scope::Root) {
+    simulator.stable = stable;
+  }
 
   Ok(events)
 }
@@ -981,11 +1033,7 @@ fn set_sim_speed(
   simulator.ticks_per_second = ticks_per_second;
   simulator.running = ticks_per_second > 0;
 
-  Ok(vec![Event::SimState {
-    running: simulator.running,
-    tick: simulator.tick,
-    ticks_per_second: simulator.ticks_per_second,
-  }])
+  Ok(Vec::new())
 }
 
 fn step_simulation(simulator: &mut Simulator, ticks: u32) -> Result<Vec<Event>, RejectReason> {
@@ -997,6 +1045,10 @@ fn step_simulation(simulator: &mut Simulator, ticks: u32) -> Result<Vec<Event>, 
     events.push(Event::Tick {
       tick: simulator.tick,
     });
+
+    if !simulator.stable {
+      break;
+    }
   }
 
   Ok(events)
@@ -1145,7 +1197,10 @@ mod tests {
   use super::*;
   use crate::{
     protocol::Command,
-    sim::primitives::id::{ChipDefId, ChipInstId},
+    sim::{
+      evaluation::settle,
+      primitives::id::{ChipDefId, ChipInstId},
+    },
   };
   use uuid::Uuid;
 
@@ -3023,12 +3078,79 @@ mod tests {
           running: true,
           tick: 0,
           ticks_per_second: 20,
+          stable: true,
         },
         Event::Ack,
       ]
     );
     assert!(simulator.running);
     assert_eq!(simulator.ticks_per_second, 20);
+  }
+
+  #[test]
+  fn unstable_circuit_pauses_and_reports_sim_state() {
+    let mut subscriptions = SubscriptionManager::new();
+    let mut simulator = Simulator::new();
+    let chip_id = ChipInstId(Uuid::new_v4());
+    let specs = pin_specs(&ChipKind::Not);
+
+    handle_batch(
+      &CommandBatch::new(
+        1,
+        0,
+        vec![Command::AddChip {
+          scope: Scope::Root,
+          chip_id,
+          kind: ChipKind::Not,
+          pins: specs.clone(),
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    let wire_id = WireId(Uuid::new_v4());
+    let events = handle_batch(
+      &CommandBatch::new(
+        2,
+        1,
+        vec![Command::Connect {
+          scope: Scope::Root,
+          wire_id,
+          from_pin: specs[1].id,
+          to_pin: specs[0].id,
+        }],
+      ),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert!(!simulator.stable);
+    assert!(!simulator.running);
+    assert!(events.events.iter().any(|event| matches!(
+      event,
+      Event::SimState {
+        running: false,
+        stable: false,
+        ..
+      }
+    )));
+
+    let events = handle_batch(
+      &CommandBatch::new(3, 2, vec![Command::Step { ticks: 5 }]),
+      &mut subscriptions,
+      &mut simulator,
+    );
+
+    assert_eq!(simulator.tick, 1);
+    assert_eq!(
+      events
+        .events
+        .iter()
+        .filter(|event| matches!(event, Event::Tick { .. }))
+        .count(),
+      1
+    );
   }
 
   #[test]

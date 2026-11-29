@@ -152,6 +152,7 @@ type SimState = {
   running: boolean;
   tick: number;
   ticksPerSecond: number;
+  stable: boolean;
 };
 
 const scopeKey = (scope: Scope) =>
@@ -338,6 +339,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
     running: false,
     tick: 0,
     ticksPerSecond: 1,
+    stable: true,
   });
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const layoutJournal = useRef<Map<number, LayoutTransaction>>(new Map());
@@ -347,6 +349,7 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
   const loadedProjectId = useRef<string | null>(null);
   const autosaveProjectId = useRef<string | null>(null);
   const warnedDefId = useRef<ChipDefId | null>(null);
+  const lastStableRef = useRef(true);
   const defLookup = useMemo(() => buildChipDefLookup(defs), [defs]);
   const openDef = useMemo(
     () => (openDefId ? defs.find((def) => def.id === openDefId) ?? null : null),
@@ -708,10 +711,17 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
             );
           }
         } else if (event.type === "sim_state") {
+          if (!event.stable && lastStableRef.current) {
+            addToast("Circuit is unstable; simulation paused", {
+              variant: "warning",
+            });
+          }
+          lastStableRef.current = event.stable;
           setSimState({
             running: event.running,
             tick: event.tick,
             ticksPerSecond: event.ticksPerSecond,
+            stable: event.stable,
           });
         } else if (event.type === "tick") {
           setSimState((previous) => ({ ...previous, tick: event.tick }));
@@ -784,10 +794,13 @@ const ChipsProvider = ({ children }: { children: ReactNode }) => {
 
       setScopedPinValues(pins);
       setScopedNetValues(nets);
+      const stable = loaded?.stable ?? true;
+      lastStableRef.current = stable;
       setSimState({
         running: loaded?.running ?? false,
         tick: loaded?.tick ?? 0,
         ticksPerSecond: loaded?.ticksPerSecond ?? 1,
+        stable,
       });
 
       if (view?.camera) {
