@@ -1,0 +1,318 @@
+.workspace {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  background-color: var(--color-surface);
+  padding: var(--space-3);
+}
+
+.topbar__brand {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.crumb::after {
+  content: "/";
+  font-size: 16px;
+  color: var(--color-primary);
+  margin-inline: var(--space-2);
+}
+
+.topbar__brandIcon {
+  stroke: var(--color-primary);
+  cursor: pointer;
+}
+
+.topbar__brandName {
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.topbar__chipNameInput {
+  background-color: transparent;
+  border: none;
+  outline: none;
+  padding: calc(var(--space-1) * 1.5);
+  border-radius: var(--radius-small);
+  color: inherit;
+  font: inherit;
+}
+
+.topbar__chipNameInput:focus,
+.topbar__chipNameInput:focus-visible {
+  background-color: var(--color-bg);
+}
+
+.topbar__spacer {
+  flex: 1;
+}
+
+.toolbar {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.toolbar__divider {
+  width: 1px;
+  height: 60%;
+  margin-inline: var(--space-1);
+  background-color: var(--color-border-primary, rgba(255, 255, 255, 0.12));
+}
+
+.toolbar__iconBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-small);
+  background-color: transparent;
+  color: var(--color-text-primary, currentColor);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.toolbar__iconBtn:hover {
+  background-color: var(--color-bg);
+}
+
+.toolbar__iconBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.toolbar__iconBtn:disabled:hover {
+  background-color: transparent;
+}
+
+.toolbar__iconBtn svg {
+  stroke: currentColor;
+}
+
+.toolbar__btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: calc(var(--space-1) * 1.5) var(--space-3);
+  border-radius: var(--radius-small);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+  color: var(--color-text-primary);
+  background-color: transparent;
+  border: 1px solid var(--color-border-primary);
+}
+
+.toolbar__btn:hover {
+  background-color: var(--color-bg);
+}
+
+.toolbar__primaryBtn {
+  border: none;
+  background-color: var(--color-primary);
+  color: #fff;
+}
+
+.toolbar__primaryBtn:hover {
+  background-color: var(--color-primary);
+  opacity: 0.9;
+}
+
+.toolbar__primaryBtn svg {
+  stroke: currentColor;
+}
+
+.canvasArea {
+  height: 100%;
+  background-color: var(--color-bg);
+}
+
+.canvasArea__canvas {
+  display: block;
+}
+
+.chipTray {
+  width: 100%;
+  background-color: var(--color-surface);
+  padding: var(--space-3);
+  display: flex;
+  align-items: center;
+  z-index: 10;
+}
+
+.chipTray {
+  position: fixed;
+  bottom: 0;
+  border-top: 1px solid var(--color-border-primary);
+  gap: var(--space-2);
+}
+
+.speedControlWrapper {
+  position: relative;
+}
+
+.chipTray__group {
+  position: relative;
+}
+
+.chipTray__categoryBtn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: calc(var(--space-1) * 1.5) var(--space-3);
+  border-radius: var(--radius-small);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--color-text-primary);
+  background-color: transparent;
+  border: 1px solid var(--color-border-primary);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.chipTray__categoryBtn svg {
+  stroke: currentColor;
+  width: 18px;
+  height: 18px;
+}
+
+.chipTray__categoryBtn:hover {
+  background-color: var(--color-bg);
+}
+
+.chipTray__categoryBtnActive {
+  border-color: var(--color-primary);
+  background-color: var(--color-bg);
+}
+
+.chipTray__chevron {
+  transition: transform 0.15s ease;
+  color: var(--color-text-secondary);
+}
+
+.chipTray__chevronOpen {
+  transform: rotate(180deg);
+  color: var(--color-primary);
+}
+
+.chipTray__dropdown, .speedControl__dropdown {
+  position: absolute;
+  left: 0;
+  min-width: 100px;
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  text-wrap: nowrap;
+  gap: 2px;
+  padding: var(--space-2) calc(var(--space-1) * 1.5);
+  background-color: var(--color-card);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-card);
+  animation: chipTrayDropdownIn 0.15s ease;
+}
+
+.chipTray__dropdown {
+  bottom: calc(100% + var(--space-2));
+  box-shadow: var(--shadow-soft);
+}
+
+.speedControl__dropdown {
+  top: calc(100% + var(--space-2));
+  box-shadow: var(--shadow-soft);
+}
+
+@keyframes chipTrayDropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chipTray__dropdownItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-radius: var(--radius-small);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+
+.chipTray__dropdownItem:hover {
+  background-color: var(--color-bg);
+  color: var(--color-accent);
+}
+
+.chipTray__dropdownItemActive {
+  color: var(--color-primary);
+}
+
+.chipTray__dropdownEmpty {
+  padding: var(--space-2) var(--space-3);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+.chipTray__dropdownRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.chipTray__dropdownRow .chipTray__dropdownItem {
+  flex: 1;
+}
+
+.chipTray__itemAction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius-small);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.chipTray__itemAction:hover {
+  background-color: var(--color-bg);
+  color: var(--color-accent);
+}
+
+.chipTray__divider {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background-color: var(--color-border-primary);
+}

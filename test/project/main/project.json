@@ -1,0 +1,42 @@
+{
+  "name": "Main",
+  "createdAt": "2026-08-23T09:15:30.061+01:00",
+  "lastSavedAt": "2026-08-23T09:15:30.061+01:00",
+
+  "prefs": {
+    "sim": {
+      "paused": false
+    },
+    "grid": "line"
+  },
+
+  "collections": [
+    {
+      "name": "Basic Gates",
+      "chips": ["AND", "OR", "NOT"]
+    },
+    {
+      "name": "Input / Output",
+      "chips": ["IN", "OUT", "LED"]
+    },
+    {
+      "name": "My Chips",
+      "chips": ["HALF ADDER"]
+    }
+  ],
+
+  "pinned": [
+    {
+      "name": "Basic Gates",
+      "isCollection": true
+    },
+    {
+      "name": "Input / Output",
+      "isCollection": true
+    },
+    {
+      "name": "My Chips",
+      "isCollection": true
+    }
+  ]
+}

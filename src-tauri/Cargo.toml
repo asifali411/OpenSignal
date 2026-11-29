@@ -14,13 +14,20 @@ edition = "2021"
 name = "open_signal_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bench]]
+name = "simulation"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2.11", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-store = "2"
-
+uuid = { version = "1.24", features = ["v4", "v7", "fast-rng"] }
+chrono = "0.4.45"
+indexmap = { version = "2.14.2", features = ["serde"] }
+tauri-plugin-dialog = "2.7"

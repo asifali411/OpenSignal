@@ -1,0 +1,251 @@
+.container {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg);
+  color: var(--color-text-primary);
+}
+
+.main {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.hero {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(4rem, 10vh, 8rem) var(--space-7) clamp(3rem, 7vh, 5rem);
+}
+
+.brandWrap {
+  text-align: center;
+}
+
+.brand {
+  margin: 0;
+
+  font-size: clamp(3rem, 6vw, 5rem);
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.055em;
+  text-transform: uppercase;
+}
+
+.subtitle {
+  margin: var(--space-5) 0 0;
+
+  color: var(--color-text-secondary);
+  font-size: clamp(0.85rem, 1.5vw, 1rem);
+  letter-spacing: 0.02em;
+}
+
+.workspace {
+  width: 100%;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 0.85fr);
+  gap: var(--space-5);
+
+  flex: 1;
+}
+
+.panel {
+  min-height: 0;
+
+  display: flex;
+  flex-direction: column;
+
+  background-color: var(--color-surface);
+  border-radius: var(--radius-panel);
+
+  overflow: hidden;
+}
+
+.diagramPanel {
+  margin: var(--space-6);
+}
+
+.actionsPanel {
+  background-color: var(--color-card);
+}
+
+.controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.actions {
+  flex: 1;
+
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+
+  gap: var(--space-3);
+  padding: var(--space-6);
+}
+
+.action {
+  width: 100%;
+  min-height: 82px;
+
+  padding: var(--space-4);
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-card);
+
+  background-color: var(--color-surface);
+  color: var(--color-text-primary);
+
+  text-align: left;
+  cursor: pointer;
+
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+
+.action:hover {
+  background-color: var(--color-bg);
+  border-color: var(--color-border-light);
+  transform: translateX(3px);
+}
+
+.action:active {
+  transform: translateX(1px);
+}
+
+.primaryAction {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.primaryAction:hover {
+  background-color: var(--color-secondary);
+  border-color: var(--color-accent);
+}
+
+.primaryAction {
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.actionContent {
+  min-width: 0;
+
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.actionContent strong {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.actionContent small {
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+}
+
+.primaryAction .actionContent small {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.icon {
+  margin-left: auto;
+
+  color: var(--color-text-secondary);
+  width: 1.5rem;
+  height: 1.5rem;
+
+  transition: transform 160ms ease;
+}
+
+.action:hover .icon {
+  transform: translateX(3px);
+}
+
+.primaryAction .icon {
+  color: var(--color-text-primary);
+}
+
+.footer {
+  width: 100%;
+  height: 48px;
+  padding: 0 var(--space-7);
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  background-color: var(--color-surface);
+  border-top: 1px solid var(--color-border-secondary);
+
+  color: var(--color-text-secondary);
+  font-size: 0.65rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+@media (max-width: 850px) {
+  .hero {
+    padding-top: 4rem;
+    padding-bottom: 3rem;
+  }
+
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .actionsPanel {
+    min-height: auto;
+  }
+
+  .actions {
+    padding: var(--space-5);
+  }
+
+  .diagramPanel {
+    display: none;
+  }
+}
+
+@media (max-width: 500px) {
+
+  .hero {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  .brand {
+    font-size: clamp(3rem, 16vw, 5rem);
+  }
+
+  .subtitle {
+    font-size: 0.8rem;
+  }
+
+  .actions {
+    padding: var(--space-4);
+  }
+
+  .action {
+    min-height: 72px;
+  }
+
+  .footer {
+    padding: 0 var(--space-4);
+  }
+}
