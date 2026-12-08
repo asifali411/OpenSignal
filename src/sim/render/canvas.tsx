@@ -70,36 +70,25 @@ const roundedRect = (
 const toCssColor = ({ red, green, blue, alpha }: ViewColor) =>
   `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 
-const toRgb = (color: number[]): string => 
-  `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
-
-const toViewColor = (color: number[]): ViewColor => ({
-  red: color[0],
-  green: color[1],
-  blue: color[2],
-  alpha: 1
-});
-
-const highlight = (): ViewColor => toViewColor(theme.green);
+const highlight = () => theme.green;
 
 const valueColor = (value: LogicValue | undefined) => {
   if (value === undefined || value === "Unknown") {
-    return toRgb(theme.neutral);
+    return theme.neutral;
   }
 
   if ("Bit" in value) {
-    return value.Bit ? toRgb(theme.green) : toRgb(theme.neutral);
+    return value.Bit ? theme.green : theme.neutral;
   }
 
-  return toRgb(theme.yellow);
+  return theme.yellow;
 };
 
 const WIRE_WIDTH_BIT = 2;
 const WIRE_WIDTH_BUS = 4;
 
 const wireWidth = (value: LogicValue | undefined, zoom: number) => {
-  const isBus =
-    typeof value === "object" && value !== null && "Bus" in value;
+  const isBus = typeof value === "object" && value !== null && "Bus" in value;
   return Math.max(1, (isBus ? WIRE_WIDTH_BUS : WIRE_WIDTH_BIT) * zoom);
 };
 
@@ -120,10 +109,7 @@ const traceRoundedPolyline = (
     const previous = points[index - 1];
     const current = points[index];
     const next = points[index + 1];
-    const incoming = Math.hypot(
-      current.x - previous.x,
-      current.y - previous.y,
-    );
+    const incoming = Math.hypot(current.x - previous.x, current.y - previous.y);
     const outgoing = Math.hypot(next.x - current.x, next.y - current.y);
     const corner = Math.min(radius, incoming / 2, outgoing / 2);
 
@@ -160,22 +146,19 @@ const drawPin = (
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.fillStyle = valueColor(value);
   ctx.fill();
-  ctx.strokeStyle = toRgb(theme.black);
+  ctx.strokeStyle = theme.black;
   ctx.lineWidth = Math.max(1, radius / 2);
   ctx.stroke();
 };
 
 const isBitValueHigh = (value: LogicValue | undefined) =>
-  typeof value === "object" &&
-  value !== null &&
-  "Bit" in value &&
-  value.Bit;
+  typeof value === "object" && value !== null && "Bit" in value && value.Bit;
 
 const SEG7_SEGMENTS: [number, number, number, number][] = [
   [0.3, 0.1, 0.7, 0.1],
   [0.8, 0.15, 0.8, 0.45],
   [0.8, 0.55, 0.8, 0.86],
-  [0.3, 0.90, 0.7, 0.90],
+  [0.3, 0.9, 0.7, 0.9],
   [0.2, 0.55, 0.2, 0.86],
   [0.2, 0.15, 0.2, 0.45],
   [0.3, 0.5, 0.7, 0.5],
@@ -209,14 +192,14 @@ const drawSeg7 = (
     ctx.moveTo(sx1, sy1);
     ctx.lineTo(sx2, sy2);
     ctx.lineWidth = lineWidth + borderWidth * 2;
-    ctx.strokeStyle = toRgb(theme.black);
+    ctx.strokeStyle = theme.black;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.moveTo(sx1, sy1);
     ctx.lineTo(sx2, sy2);
     ctx.lineWidth = lineWidth;
-    ctx.strokeStyle = on ? toRgb(theme.green) : toRgb(theme.black);
+    ctx.strokeStyle = on ? theme.green : theme.black;
     ctx.stroke();
   }
 
@@ -241,8 +224,8 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
     canvas: HTMLCanvasElement,
     gridType: Grid,
   ) => {
-    ctx.fillStyle = toRgb(theme.borderPrimary);
-    ctx.strokeStyle = toRgb(theme.borderPrimary);
+    ctx.fillStyle = theme.borderPrimary;
+    ctx.strokeStyle = theme.borderPrimary;
     ctx.globalAlpha = 0.1;
     ctx.lineWidth = 1;
     switch (gridType) {
@@ -371,14 +354,15 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
 
       ctx.beginPath();
       roundedRect(ctx, topLeft.x, topLeft.y, width, height, radius);
-      ctx.fillStyle = toCssColor(
-        chip.kind === "in1" && isInputHigh ? highlight() : 
-        chip.kind === "out1" && isOutputHigh ? highlight() : 
-        chip.color,
-      );
+      ctx.fillStyle =
+        chip.kind === "in1" && isInputHigh
+          ? highlight()
+          : chip.kind === "out1" && isOutputHigh
+            ? highlight()
+            : toCssColor(chip.color);
       ctx.fill();
       ctx.lineWidth = Math.max(1, 2 * zoom);
-      ctx.strokeStyle = toRgb(theme.borderPrimary);
+      ctx.strokeStyle = theme.borderPrimary;
       ctx.stroke();
 
       if (chip.kind === "seg7") {
@@ -388,11 +372,15 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
 
         drawSeg7(ctx, topLeft.x, topLeft.y, width, height, inputValues);
       } else {
-        ctx.fillStyle = toRgb(theme.black);
+        ctx.fillStyle = theme.black;
         ctx.font = `${Math.max(10, 14 * zoom)}px Lexend, sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(layout.label, topLeft.x + width / 2, topLeft.y + height / 2);
+        ctx.fillText(
+          layout.label,
+          topLeft.x + width / 2,
+          topLeft.y + height / 2,
+        );
       }
 
       const pinRadius = Math.max(2, 5 * zoom);
@@ -412,7 +400,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
 
     ctx.save();
     ctx.setLineDash([Math.max(2, 6 * zoom), Math.max(2, 4 * zoom)]);
-    ctx.strokeStyle = "#f2f0f8";
+    ctx.strokeStyle = theme.white;
     ctx.lineWidth = Math.max(1, 1.5 * zoom);
 
     if (hover.type === "pin") {
@@ -487,7 +475,7 @@ const CanvasProvider = ({ children }: { children: ReactNode }) => {
 
         ctx.setLineDash([Math.max(2, 6 * zoom), Math.max(2, 4 * zoom)]);
         ctx.lineWidth = wireWidth(pinValues[pendingPinId], zoom);
-        ctx.strokeStyle = toRgb(theme.accent);
+        ctx.strokeStyle = theme.accent;
         ctx.beginPath();
         traceRoundedPolyline(ctx, route, Math.max(2, 10 * zoom));
         ctx.stroke();
